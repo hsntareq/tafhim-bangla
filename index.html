@@ -4,6 +4,43 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#07382a" />
+    <script>
+      // Paint the page behind the app in the saved theme's colours before
+      // React mounts, so the iPhone status-bar / home-indicator areas
+      // never flash white. React's theme effect corrects the exact
+      // colours after mount (custom minimal colours included).
+      try {
+        var __scope = localStorage.getItem("qr1:lastScope") || "guest";
+        var __raw = localStorage.getItem("qr1:" + __scope + ":settings");
+        var __s = __raw ? JSON.parse(__raw) : {};
+        var __theme = __s.theme || "system";
+        var __dark = false, __bg = "#f6efdc", __header = "#07382a";
+        var __sysDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var __lum = function (hex) {
+          var h = String(hex || "").replace("#", "");
+          if (h.length === 3) h = h.split("").map(function (c) { return c + c; }).join("");
+          var n = parseInt(h, 16);
+          if (isNaN(n)) return 1;
+          var f = function (c) { var s = c / 255; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); };
+          return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+        };
+        if (__theme === "dark") { __dark = true; __bg = "#061d16"; __header = "#04241a"; }
+        else if (__theme === "light") { __bg = "#f6efdc"; __header = "#07382a"; }
+        else if (__theme === "minimal-dark") { __dark = true; __bg = "#0a0a0b"; __header = "#0a0a0b"; }
+        else if (__theme === "minimal-light") { __bg = "#ffffff"; __header = "#ffffff"; }
+        else if (__theme === "minimal-color" && typeof __s.minimalColor === "string") {
+          __dark = __lum(__s.minimalColor) < 0.5;
+          __bg = __dark ? "#0d0f0e" : "#f5f5f3";
+          __header = __dark ? "#0a0c0b" : "#e9e9e6";
+        } else { __dark = !!__sysDark; if (__dark) { __bg = "#061d16"; __header = "#04241a"; } }
+        document.documentElement.style.backgroundColor = __bg;
+        document.documentElement.style.colorScheme = __dark ? "dark" : "light";
+        var __m = document.querySelector('meta[name="theme-color"]');
+        if (__m) __m.content = __header;
+        var __sb = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+        if (__sb) __sb.content = __lum(__header) < 0.5 ? "black-translucent" : "default";
+      } catch (e) {}
+    </script>
     <meta name="description" content="তাফহীমুল কুরআন তাফসীরসহ সম্পূর্ণ কোরআন — অর্থ, তাজভীদ, মুখস্ত ও অফলাইন পড়া।" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
