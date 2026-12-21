@@ -1,0 +1,355 @@
+@import url('https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Scheherazade+New:wght@400;700&family=Noto+Naskh+Arabic:wght@400;700&family=Lateef:wght@400;700&family=Markazi+Text:wght@400;700&family=Harmattan:wght@400;700&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&family=Noto+Serif+Bengali:wght@400;600;700&family=Tiro+Bangla:ital@0;1&family=Anek+Bangla:wght@400;500;600;700&family=Baloo+Da+2:wght@400;500;600;700&display=swap');
+/* SolaimanLipi and Kalpurush are not on Google Fonts; served by the
+   Maateen Bengali web-font CDN. */
+@import url('https://fonts.maateen.me/solaiman-lipi/font.css');
+@import url('https://fonts.maateen.me/kalpurush/font.css');
+/* KFGQPC HAFS Uthmanic Script — the Madinah mushaf face (King Fahd
+   Complex); not on Google Fonts, served by the cdnfonts CDN. */
+@import url('https://fonts.cdnfonts.com/css/kfgqpc-hafs-uthmanic-script');
+@import "tailwindcss";
+@import "tailwindcss-safe-area";
+
+@theme {
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 36px;
+  --text-4xl: 36px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+}
+
+/* Tafhimul Quran style: deep green + gold on cream paper (light),
+   deep green-ink with ivory and gold at night (dark). */
+:root {
+  color-scheme: light;
+  --bg: #f6efdc;
+  --surface: #fffdf4;
+  --surface-2: #f1e7cd;
+  --text: #1c2b22;
+  --dim: #61756a;
+  --border: #e0d2ac;
+  --accent: #0b5a3c;
+  --on-accent: #fdf8ea;
+  --gold: #a97c0a;
+  --gold-bright: #c9a227;
+  --on-gold: #2a2003;
+  --header: #07382a;
+  --on-header: #f4efe0;
+  --header-dim: #b9d2c2;
+  --tafsir-bg: #f3ecd7;
+  --saved-bg: #fdf3d3;
+  /* Standard tajweed colour scheme (as in colour-coded mushafs), deepened
+     slightly so the large Arabic stays readable on cream paper. */
+  --tj-ghunnah: #e65100;
+  --tj-madda-normal: #3d6fe0;
+  --tj-madda-permissible: #2f3fd6;
+  --tj-madda-obligatory: #1a34a8;
+  --tj-madda-necessary: #000a8f;
+  --tj-qalqalah: #c40007;
+  --tj-ikhafa: #9400a8;
+  --tj-ikhafa-shafawi: #c000a3;
+  --tj-iqlab: #0288c7;
+  --tj-idgham-ghunnah: #169200;
+  --tj-idgham-no-ghunnah: #0f7a5c;
+  --tj-idgham-shafawi: #5aa800;
+  --tj-silent: #8a8a8a;
+  --radius: 14px;
+  --space-surface: var(--surface);
+  --space-surface-alt: var(--surface-2);
+  --space-muted: var(--dim);
+  --space-border: var(--border);
+  --space-accent: var(--accent);
+}
+
+.qr-dark {
+  color-scheme: dark;
+  --bg: #061d16;
+  --surface: #0b2a20;
+  --surface-2: #103528;
+  --text: #f0ead6;
+  --dim: #9db8ab;
+  --border: #1e4636;
+  --accent: #1d7a55;
+  --on-accent: #fdf8ea;
+  --gold: #d4af37;
+  --gold-bright: #e3c35a;
+  --header: #04241a;
+  --on-header: #f4efe0;
+  --header-dim: #9db8ab;
+  --tafsir-bg: #0e3125;
+  --saved-bg: #2a3418;
+  /* Tajweed colours lightened for the dark green page. */
+  --tj-ghunnah: #ff9a3d;
+  --tj-madda-normal: #7ea6ff;
+  --tj-madda-permissible: #6f7fff;
+  --tj-madda-obligatory: #5b74f0;
+  --tj-madda-necessary: #8b93ff;
+  --tj-qalqalah: #ff5a52;
+  --tj-ikhafa: #d06fe0;
+  --tj-ikhafa-shafawi: #f06fd0;
+  --tj-iqlab: #4fc3f7;
+  --tj-idgham-ghunnah: #4cc94c;
+  --tj-idgham-no-ghunnah: #2fbfa0;
+  --tj-idgham-shafawi: #9ccc3c;
+  --tj-silent: #9db8ab;
+}
+
+@media (prefers-color-scheme: dark) {
+  .qr-system {
+    color-scheme: dark;
+    --bg: #061d16;
+    --surface: #0b2a20;
+    --surface-2: #103528;
+    --text: #f0ead6;
+    --dim: #9db8ab;
+    --border: #1e4636;
+    --accent: #1d7a55;
+    --on-accent: #fdf8ea;
+    --gold: #d4af37;
+    --gold-bright: #e3c35a;
+    --header: #04241a;
+    --on-header: #f4efe0;
+    --header-dim: #9db8ab;
+    --tafsir-bg: #0e3125;
+    --saved-bg: #2a3418;
+    /* Tajweed colours lightened for the dark green page. */
+    --tj-ghunnah: #ff9a3d;
+    --tj-madda-normal: #7ea6ff;
+    --tj-madda-permissible: #6f7fff;
+    --tj-madda-obligatory: #5b74f0;
+    --tj-madda-necessary: #8b93ff;
+    --tj-qalqalah: #ff5a52;
+    --tj-ikhafa: #d06fe0;
+    --tj-ikhafa-shafawi: #f06fd0;
+    --tj-iqlab: #4fc3f7;
+    --tj-idgham-ghunnah: #4cc94c;
+    --tj-idgham-no-ghunnah: #2fbfa0;
+    --tj-idgham-shafawi: #9ccc3c;
+    --tj-silent: #9db8ab;
+  }
+}
+
+/* মিনিমাল থিম (নন-ডিজাইন গ্রুপ): no special colours, no background
+   texture — plain neutral greys on white (day) / near-black (night).
+   Tajweed letter colours keep their own on/off setting. */
+.qr-minimal {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --text: #18181b;
+  --dim: #71717a;
+  --border: #e4e4e7;
+  --accent: #27272a;
+  --on-accent: #ffffff;
+  --gold: #52525b;
+  --gold-bright: #71717a;
+  --on-gold: #ffffff;
+  --header: #ffffff;
+  --on-header: #18181b;
+  --header-dim: #71717a;
+  --tafsir-bg: #f4f4f5;
+  --saved-bg: #f4f4f5;
+}
+.qr-minimal-dark {
+  color-scheme: dark;
+  --bg: #0a0a0b;
+  --surface: #121214;
+  --surface-2: #1c1c1f;
+  --text: #f4f4f5;
+  --dim: #a1a1aa;
+  --border: #27272a;
+  --accent: #e4e4e7;
+  --on-accent: #18181b;
+  --gold: #d4d4d8;
+  --gold-bright: #d4d4d8;
+  --on-gold: #18181b;
+  --header: #0a0a0b;
+  --on-header: #f4f4f5;
+  --header-dim: #a1a1aa;
+  --tafsir-bg: #1c1c1f;
+  --saved-bg: #1c1c1f;
+  --tj-ghunnah: #ff9a3d;
+  --tj-madda-normal: #7ea6ff;
+  --tj-madda-permissible: #6f7fff;
+  --tj-madda-obligatory: #5b74f0;
+  --tj-madda-necessary: #8b93ff;
+  --tj-qalqalah: #ff5a52;
+  --tj-ikhafa: #d06fe0;
+  --tj-ikhafa-shafawi: #f06fd0;
+  --tj-iqlab: #4fc3f7;
+  --tj-idgham-ghunnah: #4cc94c;
+  --tj-idgham-no-ghunnah: #2fbfa0;
+  --tj-idgham-shafawi: #9ccc3c;
+  --tj-silent: #a1a1aa;
+}
+/* মিনিমাল অটো আর নেই: তার জায়গায় পাঠকের বাছাই করা রঙ (minimal-color) —
+   গাঢ় রঙে ডার্কার, হালকা রঙে লাইটার ডিজাইন; প্যালেট তৈরি হয়
+   client/src/minimalColor.ts-এ আর ইনলাইন ভ্যারিয়েবল হিসেবে বসে
+   (গাঢ় হলে তাজভীদের হালকা রঙের জন্য qr-minimal-dark ক্লাসটাও থাকে)। */
+/* Surah-number medallions lose their per-surah colours in minimal. */
+.qr-minimal .star-badge svg path,
+.qr-minimal .star-badge svg circle {
+  stroke: var(--dim);
+}
+.qr-minimal .star-badge svg path {
+  fill: transparent;
+}
+.qr-minimal .star-badge[data-filled] svg path {
+  fill: var(--accent);
+}
+.qr-minimal .star-badge > span {
+  color: var(--text) !important;
+}
+.qr-minimal .star-badge[data-filled] > span {
+  color: var(--on-accent) !important;
+}
+/* No texture / decorative frame in minimal: plain surfaces only. */
+.qr-minimal .star-pattern {
+  background-image: none;
+}
+.qr-minimal .page-frame {
+  border: 1px solid var(--border);
+  outline: none;
+}
+.qr-minimal .saved-pulse {
+  animation: none;
+}
+
+/* Tajweed colour set ২ — the scheme of the app the reader was used to
+   (from their screenshots): ikhafa red, qalqalah green, idgham purple,
+   idgham without ghunnah grey, iqlab blue. Ghunnah stays orange, madd
+   keeps set ১'s blue grades (not visible in the screenshots), silent
+   letters stay grey. Set ১ is the :root/.qr-dark values above. */
+.qr-tj-set2 {
+  --tj-qalqalah: #169200;
+  --tj-ikhafa: #c40007;
+  --tj-ikhafa-shafawi: #d6336c;
+  --tj-iqlab: #2050c8;
+  --tj-idgham-ghunnah: #8e24aa;
+  --tj-idgham-no-ghunnah: #757575;
+  --tj-idgham-shafawi: #ab47bc;
+}
+.qr-dark.qr-tj-set2,
+.qr-minimal-dark.qr-tj-set2 {
+  --tj-qalqalah: #4cc94c;
+  --tj-ikhafa: #ff5a52;
+  --tj-ikhafa-shafawi: #ff7a9e;
+  --tj-iqlab: #4d7cff;
+  --tj-idgham-ghunnah: #d06fe0;
+  --tj-idgham-no-ghunnah: #9db8ab;
+  --tj-idgham-shafawi: #ce93d8;
+}
+@media (prefers-color-scheme: dark) {
+  .qr-system.qr-tj-set2 {
+    --tj-qalqalah: #4cc94c;
+    --tj-ikhafa: #ff5a52;
+    --tj-ikhafa-shafawi: #ff7a9e;
+    --tj-iqlab: #4d7cff;
+    --tj-idgham-ghunnah: #d06fe0;
+    --tj-idgham-no-ghunnah: #9db8ab;
+    --tj-idgham-shafawi: #ce93d8;
+  }
+}
+
+/* Per-user font choices, switched by classes on the app root. */
+:root {
+  --font-bn: "Hind Siliguri", system-ui, sans-serif;
+  --font-ar: "Amiri", "Traditional Arabic", serif;
+}
+.qr-bn-hind { --font-bn: "Hind Siliguri", system-ui, sans-serif; }
+.qr-bn-noto-sans { --font-bn: "Noto Sans Bengali", system-ui, sans-serif; }
+.qr-bn-noto-serif { --font-bn: "Noto Serif Bengali", serif; }
+.qr-bn-tiro { --font-bn: "Tiro Bangla", serif; }
+.qr-bn-anek { --font-bn: "Anek Bangla", system-ui, sans-serif; }
+.qr-bn-solaiman { --font-bn: "SolaimanLipi", system-ui, sans-serif; }
+.qr-bn-kalpurush { --font-bn: "Kalpurush", system-ui, sans-serif; }
+.qr-bn-baloo { --font-bn: "Baloo Da 2", system-ui, sans-serif; }
+.qr-ar-amiri { --font-ar: "Amiri", "Traditional Arabic", serif; }
+.qr-ar-scheherazade { --font-ar: "Scheherazade New", "Traditional Arabic", serif; }
+.qr-ar-noto-naskh { --font-ar: "Noto Naskh Arabic", "Traditional Arabic", serif; }
+.qr-ar-lateef { --font-ar: "Lateef", "Traditional Arabic", serif; }
+.qr-ar-markazi { --font-ar: "Markazi Text", "Traditional Arabic", serif; }
+.qr-ar-harmattan { --font-ar: "Harmattan", "Traditional Arabic", serif; }
+.qr-ar-uthmanic { --font-ar: "KFGQPC HAFS Uthmanic Script", "Scheherazade New", "Traditional Arabic", serif; }
+[class*="qr-bn-"] { font-family: var(--font-bn); }
+
+body {
+  font-family: var(--font-bn);
+}
+
+.font-arabic {
+  font-family: var(--font-ar);
+}
+
+/* Eight-point star lattice, gold hairlines over the deep green header. */
+.star-pattern {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23c9a227' stroke-opacity='0.22'%3E%3Cpath d='M36 6 L44 28 L66 36 L44 44 L36 66 L28 44 L6 36 L28 28 Z'/%3E%3Ccircle cx='36' cy='36' r='7'/%3E%3Cpath d='M0 0 L14 14 M72 0 L58 14 M0 72 L14 58 M72 72 L58 58'/%3E%3C/g%3E%3C/svg%3E");
+  background-size: 72px 72px;
+}
+
+/* Book-page double frame for the reader. */
+.page-frame {
+  border: 1.5px solid var(--gold-bright);
+  outline: 1px solid var(--border);
+  outline-offset: 5px;
+}
+
+@keyframes saved-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(201, 162, 39, 0.55); }
+  100% { box-shadow: 0 0 0 16px rgba(201, 162, 39, 0); }
+}
+.saved-pulse {
+  animation: saved-pulse 1.4s ease-out 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .saved-pulse { animation: none; }
+}
+
+
+@layer base {
+  button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2rem;
+  }
+}
+
+/* Tajweed rule colours, applied to the exact letters each rule marks. */
+.tj-g { color: var(--tj-ghunnah); }
+.tj-n { color: var(--tj-madda-normal); }
+.tj-p { color: var(--tj-madda-permissible); }
+.tj-o { color: var(--tj-madda-obligatory); }
+.tj-m { color: var(--tj-madda-necessary); }
+.tj-q { color: var(--tj-qalqalah); }
+.tj-f { color: var(--tj-ikhafa); }
+.tj-c { color: var(--tj-ikhafa-shafawi); }
+.tj-i { color: var(--tj-iqlab); }
+.tj-a { color: var(--tj-idgham-ghunnah); }
+.tj-u { color: var(--tj-idgham-no-ghunnah); }
+.tj-w { color: var(--tj-idgham-shafawi); }
+.tj-h, .tj-l, .tj-s, .tj-d, .tj-b { color: var(--tj-silent); }
+
+/* সূরা সার্চে ক্লিক/ট্যাপ করলে চারপাশে কোনো গ্লো বা বাড়তি বর্ডার আসবে না
+   (পাঠকের চাওয়া): প্ল্যাটফর্মের :focus-visible আউটলাইন + গ্লো শ্যাডো এই
+   সার্চ বক্সগুলোর জন্য বন্ধ। লেয়ারের বাইরে রাখা হয়েছে যাতে আনলেয়ার্ড
+   প্ল্যাটফর্ম স্টাইলকেও হারাতে পারে। বক্সের নিজের বর্ডার/শ্যাডো আগের মতোই। */
+input.qr-search-input:focus,
+input.qr-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+label:has(> input.qr-search-input:focus-visible),
+label[data-hatch-focus-visible="1"]:has(> input.qr-search-input) {
+  outline: none;
+}
