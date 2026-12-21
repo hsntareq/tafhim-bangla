@@ -30,6 +30,14 @@ import {
   writeUserDocFields,
 } from "./firebase";
 import type { DocumentData } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  parseHifzHistory,
+  parseTafsirHistory,
+  pushHifzHistory,
+  pushTafsirHistory,
+  type HifzHistoryEntry,
+  type PlaceHistoryEntry,
+} from "./placeHistory";
 
 // ---------- Types (same shapes as the hosted app) ----------
 
@@ -94,6 +102,10 @@ export interface HomeData {
   userScope: string;
   surahs: SurahMeta[];
   progress: ProgressRow[];
+  // Up to 3 saved places per surah, newest first (see placeHistory.ts).
+  // Tafsir mode saves ayah numbers, Hifz mode saves mushaf pages.
+  placeHistory: Record<number, PlaceHistoryEntry[]>;
+  hifzHistory: Record<number, HifzHistoryEntry[]>;
   savedNotes: NoteRow[];
   lastNote: NoteRow | null;
   categories: CategoryRow[];
@@ -224,6 +236,8 @@ function splitBismillah(surah: number, text: string): { bismillah: string | null
 
 interface UserState {
   progress: Record<number, { ayah: number; furthestAyah: number; updatedAt: number }>;
+  placeHistory: Record<number, PlaceHistoryEntry[]>;
+  hifzHistory: Record<number, HifzHistoryEntry[]>;
   savedNotes: NoteRow[];
   lastNote: NoteRow | null;
   categories: CategoryRow[];
@@ -234,6 +248,8 @@ interface UserState {
 function emptyState(): UserState {
   return {
     progress: {},
+    placeHistory: {},
+    hifzHistory: {},
     savedNotes: [],
     lastNote: null,
     categories: [],
@@ -256,6 +272,31 @@ function normalizeState(data: DocumentData | null): UserState {
           updatedAt: typeof row.updatedAt === "number" ? row.updatedAt : 0,
         };
       }
+    }
+  }
+  // Reading-place histories (up to 3 per surah, newest first). Old
+  // documents predate the feature: the existing single saved place
+  // becomes the first history entry, so nothing is lost on upgrade.
+  if (data.placeHistory && typeof data.placeHistory === "object") {
+    for (const [k, v] of Object.entries(data.placeHistory)) {
+      const n = Number(k);
+      if (!Number.isFinite(n)) continue;
+      const list = parseTafsirHistory(v);
+      if (list.length > 0) s.placeHistory[n] = list;
+    }
+  }
+  for (const [n, row] of Object.entries(s.progress)) {
+    const surah = Number(n);
+    if (row.ayah > 0 && !s.placeHistory[surah]) {
+      s.placeHistory[surah] = [{ ayah: row.ayah, updatedAt: row.updatedAt }];
+    }
+  }
+  if (data.hifzHistory && typeof data.hifzHistory === "object") {
+    for (const [k, v] of Object.entries(data.hifzHistory)) {
+      const n = Number(k);
+      if (!Number.isFinite(n)) continue;
+      const list = parseHifzHistory(v);
+      if (list.length > 0) s.hifzHistory[n] = list;
     }
   }
   if (Array.isArray(data.savedNotes)) {
@@ -296,6 +337,30 @@ function readMirrorState(scope: string): UserState {
     for (const p of home.progress ?? []) {
       s.progress[p.surah] = { ayah: p.ayah, furthestAyah: p.furthestAyah, updatedAt: p.updatedAt };
     }
+    // Histories ride on the mirror; old mirrors predate them, so seed
+    // the tafsir history from the single saved place (same as Firestore).
+    if (home.placeHistory && typeof home.placeHistory === "object") {
+      for (const [k, v] of Object.entries(home.placeHistory)) {
+        const n = Number(k);
+        if (!Number.isFinite(n)) continue;
+        const list = parseTafsirHistory(v);
+        if (list.length > 0) s.placeHistory[n] = list;
+      }
+    }
+    for (const [n, row] of Object.entries(s.progress)) {
+      const surah = Number(n);
+      if (row.ayah > 0 && !s.placeHistory[surah]) {
+        s.placeHistory[surah] = [{ ayah: row.ayah, updatedAt: row.updatedAt }];
+      }
+    }
+    if (home.hifzHistory && typeof home.hifzHistory === "object") {
+      for (const [k, v] of Object.entries(home.hifzHistory)) {
+        const n = Number(k);
+        if (!Number.isFinite(n)) continue;
+        const list = parseHifzHistory(v);
+        if (list.length > 0) s.hifzHistory[n] = list;
+      }
+    }
     s.savedNotes = home.savedNotes ?? [];
     s.lastNote = home.lastNote ?? null;
     s.categories = home.categories ?? [];
@@ -333,6 +398,8 @@ async function loadState(scope: string): Promise<UserState> {
 async function saveState(scope: string, state: UserState): Promise<void> {
   await writeUserDocFields(scope, {
     progress: state.progress,
+    placeHistory: state.placeHistory,
+    hifzHistory: state.hifzHistory,
     savedNotes: state.savedNotes,
     lastNote: state.lastNote,
     categories: state.categories,
@@ -364,6 +431,8 @@ function toHome(scope: string, state: UserState): HomeData {
     userScope: scope,
     surahs: SURAH_INDEX as SurahMeta[],
     progress,
+    placeHistory: state.placeHistory,
+    hifzHistory: state.hifzHistory,
     savedNotes: state.savedNotes,
     lastNote: state.lastNote,
     categories: state.categories,
@@ -406,6 +475,29 @@ function checkedCategoryId(state: UserState, categoryId: number): number {
     throw new Error("টপিকটি পাওয়া যায়নি");
   }
   return categoryId;
+}
+
+// Record a tafsir-mode place: the current place becomes the ayah, and
+// the per-surah history gains the entry when it is far enough from the
+// last one (see placeHistory.ts). The first save for a surah with an
+// older single place seeds the history with that place.
+function recordTafsirPlace(
+  state: UserState,
+  surah: number,
+  ayah: number,
+): { surah: number; ayah: number; furthestAyah: number } {
+  const prev = state.progress[surah];
+  const furthestAyah = Math.max(prev?.furthestAyah ?? 0, ayah);
+  const now = Date.now();
+  state.progress[surah] = { ayah, furthestAyah, updatedAt: now };
+  const seed: PlaceHistoryEntry[] =
+    prev && prev.ayah > 0 ? [{ ayah: prev.ayah, updatedAt: prev.updatedAt }] : [];
+  state.placeHistory[surah] = pushTafsirHistory(
+    state.placeHistory[surah] ?? seed,
+    ayah,
+    now,
+  );
+  return { surah, ayah, furthestAyah };
 }
 
 // ---------- The API ----------
@@ -544,11 +636,36 @@ export const api = {
     const ayah = Math.min(Math.max(1, args.ayah), meta.ayahCount);
     const scope = await currentScope();
     if (isGuest(scope)) return { surah: args.surah, ayah, furthestAyah: ayah };
+    return mutateState(scope, (state) => recordTafsirPlace(state, args.surah, ayah));
+  },
+
+  // Hifz-mode place: the mushaf page (+ its first ayah, so the page can
+  // be reopened exactly). The shared progress row still tracks the ayah
+  // — Hifz resume opens the page containing it — and the Hifz history
+  // (separate from the tafsir history) gains the page.
+  async saveHifzPlace(args: { surah: number; page: number; ayah: number }): Promise<{
+    surah: number;
+    page: number;
+    ayah: number;
+    furthestAyah: number;
+  }> {
+    const meta = metaFor(args.surah);
+    const ayah = Math.min(Math.max(1, args.ayah), meta.ayahCount);
+    const page = Math.max(1, args.page);
+    const scope = await currentScope();
+    if (isGuest(scope)) return { surah: args.surah, page, ayah, furthestAyah: ayah };
     return mutateState(scope, (state) => {
       const prev = state.progress[args.surah];
       const furthestAyah = Math.max(prev?.furthestAyah ?? 0, ayah);
-      state.progress[args.surah] = { ayah, furthestAyah, updatedAt: Date.now() };
-      return { surah: args.surah, ayah, furthestAyah };
+      const now = Date.now();
+      state.progress[args.surah] = { ayah, furthestAyah, updatedAt: now };
+      state.hifzHistory[args.surah] = pushHifzHistory(
+        state.hifzHistory[args.surah] ?? [],
+        page,
+        ayah,
+        now,
+      );
+      return { surah: args.surah, page, ayah, furthestAyah };
     });
   },
 
@@ -561,12 +678,7 @@ export const api = {
     const ayah = Math.min(Math.max(1, args.ayah), meta.ayahCount);
     const scope = await currentScope();
     if (isGuest(scope)) return { surah: args.surah, ayah, furthestAyah: ayah };
-    return mutateState(scope, (state) => {
-      const prev = state.progress[args.surah];
-      const furthestAyah = Math.max(prev?.furthestAyah ?? 0, ayah);
-      state.progress[args.surah] = { ayah, furthestAyah, updatedAt: Date.now() };
-      return { surah: args.surah, ayah, furthestAyah };
-    });
+    return mutateState(scope, (state) => recordTafsirPlace(state, args.surah, ayah));
   },
 
   async clearPlace(args: { surah: number }): Promise<{ ok: true }> {
@@ -575,6 +687,9 @@ export const api = {
     if (isGuest(scope)) return { ok: true };
     await mutateState(scope, (state) => {
       delete state.progress[args.surah];
+      // Starting a surah over clears both modes' histories with it.
+      delete state.placeHistory[args.surah];
+      delete state.hifzHistory[args.surah];
       return { ok: true as const };
     });
     return { ok: true };

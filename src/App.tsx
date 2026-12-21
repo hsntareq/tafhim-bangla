@@ -33,6 +33,17 @@ isHexColor,
 minimalColorPalette,
 } from "./minimalColor";
 import {
+pushHifzHistory,
+pushTafsirHistory,
+type HifzHistoryEntry,
+type PlaceHistoryEntry,
+} from "./placeHistory";
+import {
+bengaliSurahName,
+parseReferences,
+type TikaRef,
+} from "./tikaRefs";
+import {
   clearOfflineSurahs,
   deleteOfflineSurah,
   downloadSurahOffline,
@@ -177,6 +188,9 @@ async function loadOfflineMeta(): Promise<OfflineMeta[]> {
 interface PendingPlace {
   surah: number;
   ayah: number;
+  // Hifz-mode places also carry the mushaf page, so the queued sync
+  // records the page in the Hifz history instead of the tafsir one.
+  page?: number;
 }
 function queuePlace(p: PendingPlace): void {
   const queue = cacheGet<PendingPlace[]>("pending") ?? [];
@@ -337,7 +351,11 @@ async function doFlushPending(): Promise<void> {
   const remaining: PendingPlace[] = [];
   for (const p of queue) {
     try {
-      await api.savePlace(p);
+      if (p.page !== undefined) {
+        await api.saveHifzPlace({ surah: p.surah, page: p.page, ayah: p.ayah });
+      } else {
+        await api.savePlace(p);
+      }
     } catch {
       remaining.push(p);
     }
@@ -353,6 +371,35 @@ function mirrorPlace(surah: number, ayah: number): void {
 function mirroredPlace(surah: number): number | null {
   const mirror = cacheGet<Record<string, number>>("places") ?? {};
   return mirror[String(surah)] ?? null;
+}
+
+// Is a computed CSS colour dark? Handles the rgb()/rgba() strings
+// getComputedStyle returns as well as hex. Used by the safe-area theme
+// effect: the status-bar style follows the header colour, the page
+// colour-scheme follows the background colour.
+function cssColorIsDark(value: string): boolean {
+  const v = (value || "").trim();
+  const rgb = v.match(/rgba?\(([^)]+)\)/);
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (rgb) {
+    const parts = rgb[1]?.split(",").map((x) => Number(x.trim())) ?? [];
+    [r, g, b] = [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0];
+  } else {
+    let hex = v.replace("#", "");
+    if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+    const n = parseInt(hex, 16);
+    if (!Number.isFinite(n) || hex.length !== 6) return false;
+    r = (n >> 16) & 255;
+    g = (n >> 8) & 255;
+    b = n & 255;
+  }
+  const f = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b) < 0.5;
 }
 
 // ---------- Icons (inline, stroke style) ----------
@@ -1854,6 +1901,24 @@ function NoteSheet({
   // at all — say so plainly instead of opening a blank sheet.
   const hasContent = noteHasContent(note.text);
 
+  // Reference navigation: tapping an ayah/tika reference inside the
+  // tika opens it inline, on a stack — back returns to the previous
+  // view (ultimately the original tika). Read-only: nothing here
+  // touches the saved reading place.
+  const [refStack, setRefStack] = useState<TikaRef[]>([]);
+  const topRef = refStack.length > 0 ? refStack[refStack.length - 1] : null;
+  const openRef = (ref: TikaRef) => setRefStack((s) => [...s, ref]);
+  const stackLenRef = useRef(0);
+  useEffect(() => {
+    if (refStack.length > stackLenRef.current) scrollRef.current?.scrollTo({ top: 0 });
+    stackLenRef.current = refStack.length;
+  }, [refStack.length]);
+  // A different tika means a fresh sheet: drop any open reference panel.
+  useEffect(() => {
+    setRefStack([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [surah, note.ayah, note.noteNo]);
+
   // A long tika reopens where reading stopped inside it (per user, on this
   // device); the strip offers a jump back to its start.
   useEffect(() => {
@@ -1887,29 +1952,55 @@ function NoteSheet({
           {/* Save icon beside the tika number only; the surah/ayah line
               below stands on its own, from the left edge. */}
           <div className="flex items-center gap-1">
-            {hasContent && (
-            <button
-              type="button"
-              aria-label={saved ? "টিকাটি সেভ করা আছে — সেভ তুলে নিন" : "টিকাটি সেভ করুন"}
-              aria-pressed={saved}
-              onClick={onToggleSave}
-              className={`-ml-1 flex min-h-[30px] min-w-[28px] shrink-0 items-center justify-center rounded-full ${saved ? "text-[var(--gold-bright)]" : ""}`}
-            >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-                <path d={I.bookmark} />
-              </svg>
-            </button>
+            {topRef ? (
+              <button
+                type="button"
+                aria-label="টিকায় ফিরুন"
+                onClick={() => setRefStack((s) => s.slice(0, -1))}
+                className="-ml-1 flex min-h-[30px] min-w-[28px] shrink-0 items-center justify-center rounded-full"
+              >
+                <Icon d={I.back} size={20} />
+              </button>
+            ) : (
+              hasContent && (
+              <button
+                type="button"
+                aria-label={saved ? "টিকাটি সেভ করা আছে — সেভ তুলে নিন" : "টিকাটি সেভ করুন"}
+                aria-pressed={saved}
+                onClick={onToggleSave}
+                className={`-ml-1 flex min-h-[30px] min-w-[28px] shrink-0 items-center justify-center rounded-full ${saved ? "text-[var(--gold-bright)]" : ""}`}
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                  <path d={I.bookmark} />
+                </svg>
+              </button>
+              )
             )}
-            <p className="min-w-0 flex-1 text-lg font-bold leading-6">টিকা {bn(note.noteNo)}</p>
+            <p className="min-w-0 flex-1 text-lg font-bold leading-6">
+              {topRef
+                ? topRef.kind === "tika"
+                  ? `টিকা ${bn(topRef.noteNo)}`
+                  : `আয়াত ${bn(topRef.ayah)}`
+                : `টিকা ${bn(note.noteNo)}`}
+            </p>
             <button type="button" aria-label="বন্ধ করুন" onClick={onClose} className="-mr-1 flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-full">
               <Icon d={I.x} />
             </button>
           </div>
           <p className="text-sm font-medium text-[var(--header-dim)]">
-            সূরা <span className="font-bold text-[var(--gold-bright)]">{bn(surah)}</span> · {surahName} · আয়াত {bn(note.ayah)}
+            {topRef ? (
+              <>
+                সূরা <span className="font-bold text-[var(--gold-bright)]">{bn(topRef.surah)}</span> · {bengaliSurahName(topRef.surah)} ·{" "}
+                {topRef.kind === "tika" ? `টীকা ${bn(topRef.noteNo)}` : `আয়াত ${bn(topRef.ayah)}`}
+              </>
+            ) : (
+              <>
+                সূরা <span className="font-bold text-[var(--gold-bright)]">{bn(surah)}</span> · {surahName} · আয়াত {bn(note.ayah)}
+              </>
+            )}
           </p>
         </div>
-        {resumed && (
+        {resumed && !topRef && (
           <div className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--saved-bg)] px-5 py-2 text-sm font-semibold" role="status">
             <span className="flex-1">যেখানে থেমেছিলেন, টিকার সেখান থেকেই দেখানো হচ্ছে</span>
             <button
@@ -1926,9 +2017,26 @@ function NoteSheet({
           </div>
         )}
         <div ref={scrollRef} onScroll={onScroll} className="overflow-y-auto px-5 py-4">
-          {hasContent ? (
+          {topRef ? (
+            topRef.kind === "ayah" ? (
+              <RefAyahPanel
+                key={`ayah-${topRef.surah}-${topRef.ayah}`}
+                surah={topRef.surah}
+                ayah={topRef.ayah}
+              />
+            ) : (
+              <RefTikaPanel
+                key={`tika-${topRef.surah}-${topRef.noteNo}`}
+                surah={topRef.surah}
+                noteNo={topRef.noteNo}
+                onOpenRef={openRef}
+              />
+            )
+          ) : hasContent ? (
             note.text.split(/\n+/).map((para, i) => (
-              <p key={i} className="mb-3 text-[16px] leading-8"><RichTikaText text={para} /></p>
+              <p key={i} className="mb-3 text-[16px] leading-8">
+                <TikaTextWithRefs text={para} currentSurah={surah} onOpenRef={openRef} />
+              </p>
             ))
           ) : (
             <p className="py-6 text-center font-semibold text-[var(--dim)]" role="status">
@@ -1944,7 +2052,7 @@ function NoteSheet({
             <button
               type="button"
               disabled={!hasPrev}
-              onClick={onPrev}
+              onClick={() => { setRefStack([]); onPrev(); }}
               className="flex items-center gap-1 rounded-full border border-[var(--border)] px-4 py-2 font-semibold disabled:opacity-35"
             >
               <Icon d={I.chevL} size={18} /> আগের টিকা
@@ -1952,7 +2060,7 @@ function NoteSheet({
             <button
               type="button"
               disabled={!hasNext}
-              onClick={onNext}
+              onClick={() => { setRefStack([]); onNext(); }}
               className="flex items-center gap-1 rounded-full border border-[var(--border)] px-4 py-2 font-semibold disabled:opacity-35"
             >
               পরের টিকা <Icon d={I.chevR} size={18} />
@@ -2007,6 +2115,158 @@ function RichTikaText({ text }: { text: string }) {
   }
   if (last < text.length) out.push(text.slice(last));
   return <>{out}</>;
+}
+
+// Tika text with clickable references: plain stretches keep the
+// Arabic-span / dash-chip rendering of RichTikaText; a resolved
+// ayah/tika reference becomes a tappable link that opens inline
+// inside the tika sheet (never a navigation, never a place save).
+function TikaTextWithRefs({
+  text,
+  currentSurah,
+  onOpenRef,
+}: {
+  text: string;
+  currentSurah: number;
+  onOpenRef: (ref: TikaRef) => void;
+}) {
+  const segments = useMemo(() => parseReferences(text, currentSurah), [text, currentSurah]);
+  return (
+    <>
+      {segments.map((seg, i) =>
+        seg.ref ? (
+          <button
+            key={i}
+            type="button"
+            onClick={() => onOpenRef(seg.ref)}
+            className="font-bold text-[var(--accent)] underline"
+            aria-label={
+              seg.ref.kind === "ayah"
+                ? `আয়াতটি দেখুন: সূরা ${bengaliSurahName(seg.ref.surah)} ${bn(seg.ref.ayah)}`
+                : `টিকাটি দেখুন: সূরা ${bengaliSurahName(seg.ref.surah)} টীকা ${bn(seg.ref.noteNo)}`
+            }
+          >
+            {seg.text}
+          </button>
+        ) : (
+          <RichTikaText key={i} text={seg.text} />
+        ),
+      )}
+    </>
+  );
+}
+
+// The ayah a reference points to, opened inline inside the tika
+// sheet: Arabic text + Bengali translation, as in the reader
+// (ayah 1 keeps its Bismillah on its own line above it).
+// Read-only — it never touches the saved reading place.
+function RefAyahPanel({ surah, ayah }: { surah: number; ayah: number }) {
+  const q = useQuery({
+    queryKey: ["surah", surah],
+    queryFn: async (): Promise<SurahData> => {
+      const offline = await getOfflineSurah(surah);
+      if (offline) return offline.surah;
+      try {
+        const data = await api.getSurah({ surah });
+        cacheSet(`surah:${surah}`, data);
+        return data;
+      } catch (e) {
+        const cached = cacheGet<SurahData>(`surah:${surah}`);
+        if (cached) return cached;
+        throw e;
+      }
+    },
+    placeholderData: () => cacheGet<SurahData>(`surah:${surah}`) ?? undefined,
+    staleTime: Infinity,
+  });
+  const a = q.data?.ayahs.find((x) => x.number === ayah);
+  if (q.isPending && !q.data) {
+    return <p className="py-6 text-center font-semibold text-[var(--dim)]">আয়াতটি লোড হচ্ছে…</p>;
+  }
+  if (!a) {
+    return (
+      <p className="py-6 text-center font-semibold text-[var(--dim)]" role="status">
+        আয়াতটি পাওয়া যায়নি।
+      </p>
+    );
+  }
+  return (
+    <div>
+      {q.data?.bismillah && ayah === 1 ? (
+        <p dir="rtl" lang="ar" className="font-arabic mb-3 text-center text-[24px] leading-[1.9]">
+          {q.data.bismillah}
+        </p>
+      ) : null}
+      <p dir="rtl" lang="ar" className="font-arabic mb-3 text-right text-[28px] leading-[2.2]">
+        {a.arabic}
+      </p>
+      {a.bengali ? <p className="text-[16px] leading-8">{a.bengali}</p> : null}
+    </div>
+  );
+}
+
+// The tika a reference points to, opened inline inside the tika
+// sheet, with its own references tappable (nested refs push onto
+// the same stack). The context line says which ayah it belongs to.
+function RefTikaPanel({
+  surah,
+  noteNo,
+  onOpenRef,
+}: {
+  surah: number;
+  noteNo: number;
+  onOpenRef: (ref: TikaRef) => void;
+}) {
+  const q = useQuery({
+    queryKey: ["tafsir", surah],
+    queryFn: async (): Promise<TafsirData> => {
+      const offline = await getOfflineSurah(surah);
+      if (offline) return offline.tafsir;
+      try {
+        const data = await api.getTafsir({ surah });
+        cacheSet(`tafsir:${surah}`, data);
+        return data;
+      } catch (e) {
+        const cached = cacheGet<TafsirData>(`tafsir:${surah}`);
+        if (cached) return cached;
+        throw e;
+      }
+    },
+    placeholderData: () => cacheGet<TafsirData>(`tafsir:${surah}`) ?? undefined,
+    staleTime: Infinity,
+    retry: 1,
+  });
+  const data = q.data ? cleanTafsirData(q.data) : undefined;
+  let found: { ayah: number; text: string } | null = null;
+  if (data) {
+    for (const a of data.ayahs) {
+      const n = a.notes.find((x) => x.noteNo === noteNo);
+      if (n) {
+        found = { ayah: a.number, text: n.text };
+        break;
+      }
+    }
+  }
+  if (q.isPending && !data) {
+    return <p className="py-6 text-center font-semibold text-[var(--dim)]">টিকাটি লোড হচ্ছে…</p>;
+  }
+  if (!found || !noteHasContent(found.text)) {
+    return (
+      <p className="py-6 text-center font-semibold text-[var(--dim)]" role="status">
+        টিকাটি পাওয়া যায়নি।
+      </p>
+    );
+  }
+  return (
+    <div>
+      <p className="mb-3 text-sm font-semibold text-[var(--dim)]">আয়াত {bn(found.ayah)}-এর টীকা</p>
+      {found.text.split(/\n+/).map((para, i) => (
+        <p key={i} className="mb-3 text-[16px] leading-8">
+          <TikaTextWithRefs text={para} currentSurah={surah} onOpenRef={onOpenRef} />
+        </p>
+      ))}
+    </div>
+  );
 }
 
 // A tika whose text is empty — or punctuation alone, like the ")" the
@@ -2227,12 +2487,18 @@ function GoToSheet({
   surahs,
   currentSurah,
   currentAyah,
+  historyItems,
+  onJumpHistory,
   onGo,
   onClose,
 }: {
   surahs: SurahMeta[];
   currentSurah: number;
   currentAyah: number;
+  // Older saved places in this surah (newest excluded — that is where
+  // the reader already is): one tap jumps straight there.
+  historyItems: { key: string; label: string; ayah: number; page?: number }[];
+  onJumpHistory: (item: { key: string; label: string; ayah: number; page?: number }) => void;
   onGo: (surah: number, ayah: number) => void;
   onClose: () => void;
 }) {
@@ -2431,6 +2697,24 @@ function GoToSheet({
             <p className="mt-3 rounded-2xl border border-[var(--gold-bright)] bg-[var(--saved-bg)] px-4 py-2.5 text-center text-sm font-semibold" role="alert">
               {problem}
             </p>
+          )}
+
+          {historyItems.length > 0 && (
+            <div className="mt-4">
+              <p className="mb-2 text-[13px] font-bold text-[var(--dim)]">আগের জায়গা</p>
+              <div className="flex flex-wrap gap-2">
+                {historyItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => onJumpHistory(item)}
+                    className="min-h-0 shrink-0 rounded-full border border-[var(--border)] px-3 py-1 text-[13px] font-bold text-[var(--dim)]"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           <button
@@ -2670,6 +2954,12 @@ function Reader({
   sync,
   savedNotes,
   memorizeItems,
+  placeHistory,
+  hifzHistory,
+  navTab,
+  navTikaCount,
+  navMemorizeCount,
+  onNavigateTab,
   onSettingsChange,
   onBack,
   onOpenSurah,
@@ -2686,21 +2976,44 @@ function Reader({
   sync: SyncInfo;
   savedNotes: SavedNote[];
   memorizeItems: MemorizeItem[];
+  // Saved-place histories for this surah, newest first (tafsir: ayah
+  // numbers; Hifz: mushaf pages). The reader shows the older entries
+  // as small jump options.
+  placeHistory: PlaceHistoryEntry[];
+  hifzHistory: HifzHistoryEntry[];
+  // Main bottom menu, rendered above the surah bar in the reader:
+  // which tab is active, the badge counts, and where a tap navigates
+  // (the App closes the reader and switches tabs).
+  navTab: Tab;
+  navTikaCount: number;
+  navMemorizeCount: number;
+  onNavigateTab: (tab: Tab) => void;
   onSettingsChange: (patch: Partial<Settings>) => void;
   onBack: () => void;
   onOpenSurah: (n: number, ayah?: number) => void;
-  onPlaceSaved: (surah: number, ayah: number) => void;
+  onPlaceSaved: (
+    surah: number,
+    ayah: number,
+    furthestAyah?: number,
+    mode?: "tafsir" | "hifz",
+    page?: number,
+  ) => void;
   onToggleSaveNote: (note: NoteTarget, saved: boolean) => void;
   onToggleMemorize: (surah: number, ayah: number, present: boolean) => void;
   onNoteRead: (note: NoteTarget) => void;
 }) {
   const [showSettings, setShowSettings] = useState(false);
   const [headerVisible, setHeaderVisible] = useState(true);
-  // True once the reader reaches the very bottom of the surah: the bottom
-  // surah-switch bar must show there even though arriving meant scrolling
-  // down (which otherwise hides it).
-  const [atBottom, setAtBottom] = useState(false);
   const [showGoTo, setShowGoTo] = useState(false);
+  // Surah dropdown from the header name: lists all 114 surahs; tapping
+  // one opens it at its saved place. The list scrolls the current
+  // surah into view when it opens.
+  const [showSurahList, setShowSurahList] = useState(false);
+  const surahListRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!showSurahList) return;
+    surahListRef.current?.querySelector<HTMLElement>('[data-current="true"]')?.scrollIntoView({ block: "center" });
+  }, [showSurahList]);
   // মুসহাফ স্লাইডিং: এক স্ক্রিনে এক পৃষ্ঠা। স্লাইডটা আসল পেজার — আগের,
   // চলতি আর পরের পৃষ্ঠা পাশাপাশি এক ট্র্যাকে, আঙুল টানলে ট্র্যাকটা
   // সরাসরি DOM-এ সরে (প্রতি মুভে রি-রেন্ডার নেই, তাই স্মুথ)।
@@ -2922,20 +3235,34 @@ function Reader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteIndex, surah.number]);
 
+  // Save the current place: tafsir mode records the ayah number, Hifz
+  // mode records the mushaf page (+ its first ayah). Both go through
+  // the same local-first path — on-device mirror first, Firestore when
+  // reachable, queued when not.
   const persistPlace = useCallback(
     (ayah: number, explicit = false) => {
       setSavedAyah(ayah);
+      const hifz = settings.arabicOnly;
+      const page = hifz
+        ? (pageByAyah.get(ayah)?.page ??
+          mushafGroups.find((g) => g.ayahs.some((a) => a.number === ayah))?.page ??
+          null)
+        : null;
       mirrorPlace(surah.number, ayah);
-      onPlaceSaved(surah.number, ayah);
+      onPlaceSaved(surah.number, ayah, undefined, hifz ? "hifz" : "tafsir", page ?? undefined);
       if (explicit) {
         setToast(`জায়গা সংরক্ষিত · ${surah.bengaliName || surah.englishName} আয়াত ${bn(ayah)}`);
         window.setTimeout(() => setToast(null), 2600);
       }
-      api.savePlace({ surah: surah.number, ayah }).catch(() => {
-        queuePlace({ surah: surah.number, ayah });
+      const save =
+        hifz && page !== null
+          ? api.saveHifzPlace({ surah: surah.number, page, ayah })
+          : api.savePlace({ surah: surah.number, ayah });
+      save.catch(() => {
+        queuePlace({ surah: surah.number, ayah, page: page ?? undefined });
       });
     },
-    [surah, onPlaceSaved],
+    [surah, onPlaceSaved, settings.arabicOnly, pageByAyah, mushafGroups],
   );
 
   // Initial saved place: server value, with the on-phone mirror winning if
@@ -3015,7 +3342,7 @@ function Reader({
       if (active === savedAyahRef.current && pendingAyahRef.current === null) return;
       setSavedAyah(active);
       mirrorPlace(surah.number, active);
-      onPlaceSaved(surah.number, active);
+      onPlaceSaved(surah.number, active, undefined, "tafsir");
       pendingAyahRef.current = active;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
@@ -3095,7 +3422,6 @@ function Reader({
           y + window.innerHeight >= document.documentElement.scrollHeight - 80;
       }
       atBottomRef.current = nearBottom;
-      setAtBottom(nearBottom);
       if (programmaticRef.current || y <= 120) {
         headerAnchorRef.current = y;
         setHeaderVisible(true);
@@ -3345,13 +3671,41 @@ function Reader({
   };
 
   const surahName = surah.bengaliName || surah.englishName;
-  const prevSurah = surahs.find((s) => s.number === surah.number - 1);
   const nextSurah = surahs.find((s) => s.number === surah.number + 1);
-  // Bottom surah-switch bar: follows the header (scroll down hides it,
-  // scroll up brings it back) but always shows at the very bottom.
-  const switchBarVisible = headerVisible || atBottom;
   const progressPct = Math.round((currentAyah / surah.ayahCount) * 100);
   const note = noteIndex !== null ? allNotes[noteIndex] : undefined;
+
+  // Older saved places in this surah as small jump options (the newest
+  // is excluded — the reader is already there). Tafsir mode shows ayah
+  // pills, Hifz mode mushaf page pills.
+  const historyItems = useMemo(
+    () =>
+      settings.arabicOnly
+        ? hifzHistory.slice(1).map((e) => ({
+            key: `h-${e.page}`,
+            label: `পৃষ্ঠা ${bn(e.page)}`,
+            ayah: e.ayah,
+            page: e.page,
+          }))
+        : placeHistory.slice(1).map((e) => ({
+            key: `t-${e.ayah}`,
+            label: `আয়াত ${bn(e.ayah)}`,
+            ayah: e.ayah,
+          })),
+    [settings.arabicOnly, hifzHistory, placeHistory],
+  );
+  const jumpToHistory = useCallback(
+    (item: { ayah: number; page?: number }) => {
+      setShowGoTo(false);
+      if (item.page !== undefined) {
+        void goToMushafPage(item.page);
+        return;
+      }
+      scrollToAyah(item.ayah);
+      persistPlace(item.ayah);
+    },
+    [goToMushafPage, scrollToAyah, persistPlace],
+  );
 
   return (
     <div
@@ -3380,13 +3734,27 @@ function Reader({
               <Icon d={I.back} size={22} />
             </button>
             <div className="min-w-0 flex-1 py-1">
-              {/* Surah number in the gold of the saved pin, not white. */}
-              <p className="truncate text-[14px] font-bold leading-[18px] sm:text-[16px] sm:leading-5">
-                সূরা <span className="text-[var(--gold-bright)]">{bn(surah.number)}</span> · {surahName}
-                <span className="font-arabic ml-2 hidden text-[18px] font-normal text-[var(--gold-bright)] md:inline" dir="rtl" lang="ar">
-                  {surah.arabicName}
+              {/* Surah number in the gold of the saved pin, not white.
+                  The name is a button: tapping it opens the surah
+                  dropdown (all 114 surahs) to switch surahs. */}
+              <button
+                type="button"
+                onClick={() => setShowSurahList((v) => !v)}
+                aria-haspopup="listbox"
+                aria-expanded={showSurahList}
+                aria-label={`সূরা বদলান — এখন ${surahName} খোলা আছে`}
+                className="flex w-full min-w-0 items-center gap-1 text-left text-[14px] font-bold leading-[18px] sm:text-[16px] sm:leading-5"
+              >
+                <span className="min-w-0 truncate">
+                  সূরা <span className="text-[var(--gold-bright)]">{bn(surah.number)}</span> · {surahName}
+                  <span className="font-arabic ml-2 hidden text-[18px] font-normal text-[var(--gold-bright)] md:inline" dir="rtl" lang="ar">
+                    {surah.arabicName}
+                  </span>
                 </span>
-              </p>
+                <span className="shrink-0 text-[var(--gold-bright)]" aria-hidden="true">
+                  <Icon d={I.chevronDown} size={16} />
+                </span>
+              </button>
               <div className="flex items-center gap-2.5 text-[11px] font-semibold leading-[14px] text-[var(--header-dim)]">
                 <span className="flex shrink-0 items-center gap-1">
                   <span className="text-[var(--gold-bright)]">
@@ -3450,8 +3818,56 @@ function Reader({
         </div>
       </header>
 
-      {/* Extra bottom padding so the fixed switch bar never covers the end
-          of the surah when it shows at the very bottom. */}
+      {/* Surah dropdown — opened by tapping the surah name in the
+          header. Lists all 114 surahs (number + name, current one
+          highlighted); tapping one opens it at its saved place via
+          onOpenSurah, exactly as a home-list tap does. Tapping the
+          dimmed backdrop or the close button dismisses it without
+          switching. The panel sits at the very top (with the safe-area
+          top padding) and its list scrolls. */}
+      {showSurahList ? (
+        <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="সূরা বাছুন">
+          <button type="button" aria-label="সূরা তালিকা বন্ধ করুন" onClick={() => setShowSurahList(false)} className="absolute inset-0 bg-black/55" />
+          <div className="absolute inset-x-0 top-0 mx-auto max-w-3xl bg-[var(--surface)] text-[var(--text)] shadow-xl">
+            <div className="pt-safe">
+              <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1">
+                <p className="text-[15px] font-bold">সূরা বাছুন</p>
+                <button type="button" aria-label="বন্ধ করুন" onClick={() => setShowSurahList(false)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
+                  <Icon d={I.x} size={20} />
+                </button>
+              </div>
+            </div>
+            {/* maxHeight as an inline style: app.css is pre-compiled and
+                has no max-h-[70dvh] utility. */}
+            <div ref={surahListRef} className="overflow-y-auto pb-safe" style={{ maxHeight: "70dvh" }} role="listbox" aria-label="সব সূরা">
+              {surahs.map((s) => {
+                const isCurrent = s.number === surah.number;
+                return (
+                  <button
+                    key={s.number}
+                    type="button"
+                    role="option"
+                    aria-selected={isCurrent}
+                    data-current={isCurrent ? "true" : undefined}
+                    onClick={() => { setShowSurahList(false); onOpenSurah(s.number); }}
+                    className={`flex w-full items-center gap-2.5 border-b border-[var(--border)] px-3 py-2 text-left ${isCurrent ? "bg-[var(--saved-bg)] font-bold" : ""}`}
+                  >
+                    <StarBadge label={bn(s.number)} size={36} tone={MEDALLION_TONES[s.number % MEDALLION_TONES.length]} />
+                    <span className="min-w-0 flex-1 truncate text-[15px]">{s.bengaliName || s.englishName}</span>
+                    <span className="shrink-0 text-[12px] text-[var(--dim)]">{bn(s.ayahCount)} আয়াত</span>
+                    {isCurrent ? (
+                      <span className="shrink-0 rounded-full bg-[var(--gold-bright)] px-2 py-0.5 text-[11px] font-bold text-[var(--on-gold)]">এখন পড়ছেন</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Extra bottom padding (pb-36) so the fixed main-menu bar at the
+          bottom never covers the end of the surah. */}
       <main
         className={
           settings.arabicOnly
@@ -3569,10 +3985,59 @@ function Reader({
               </p>
             )}
 
+            {/* Bismillah on its own line, clearly separated from ayah 1:
+                its own block with a gold divider under it, so it never
+                reads as the first line of the first ayah. */}
             {!settings.arabicOnly && data.bismillah && (
-              <p className="font-arabic mb-3 text-center text-[28px] leading-relaxed" dir="rtl" lang="ar">
-                {data.bismillah}
-              </p>
+              <div className="mb-6 mt-2 text-center" dir="rtl" lang="ar">
+                <p className="font-arabic text-[28px] leading-relaxed">{data.bismillah}</p>
+                <div className="mx-auto mt-3 flex max-w-[220px] items-center gap-2" aria-hidden="true">
+                  <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                  <span
+                    className="block bg-[var(--gold-bright)]"
+                    style={{ width: 6, height: 6, transform: "rotate(45deg)" }}
+                  />
+                  <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                </div>
+              </div>
+            )}
+
+            {/* Older saved places in this surah (tafsir mode): one tap
+                jumps back there. Only shows when there is something
+                older than the place the reader is already at. */}
+            {!settings.arabicOnly && historyItems.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center justify-center gap-2 px-2">
+                <span className="text-[13px] font-bold text-[var(--dim)]">আগের জায়গা</span>
+                {historyItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => jumpToHistory(item)}
+                    className="min-h-0 shrink-0 rounded-full border border-[var(--border)] px-3 py-1 text-[13px] font-bold text-[var(--dim)]"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* Older saved Hifz pages in this surah: one tap jumps back
+                to that page. Only shows when there is something older
+                than the page the reader is already on. */}
+            {settings.arabicOnly && historyItems.length > 0 && (
+              <div className="flex flex-wrap items-center justify-center gap-2 px-2 pb-2 pt-2">
+                <span className="text-[13px] font-bold text-[var(--dim)]">আগের পৃষ্ঠা</span>
+                {historyItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => jumpToHistory(item)}
+                    className="min-h-0 shrink-0 rounded-full border border-[var(--border)] px-3 py-1 text-[13px] font-bold text-[var(--dim)]"
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
             )}
 
             {settings.arabicOnly ? (
@@ -3640,10 +4105,23 @@ function Reader({
                                   ডানে সোয়াইপ — পরের পৃষ্ঠা · বামে — আগের পৃষ্ঠা
                                 </p>
                               )}
+                              {/* Bismillah on its own line, clearly
+                                  separated from the page's first ayah:
+                                  its own block with a gold divider. */}
                               {idx === 0 && data.bismillah && (
-                                <p className="font-arabic mb-3 text-center text-[26px] leading-relaxed" dir="rtl" lang="ar">
-                                  {data.bismillah}
-                                </p>
+                                <div className="mb-6 mt-2 text-center" dir="rtl" lang="ar">
+                                  <p className="font-arabic text-[26px] leading-relaxed">
+                                    {data.bismillah}
+                                  </p>
+                                  <div className="mx-auto mt-3 flex max-w-[220px] items-center gap-2" aria-hidden="true">
+                                    <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                                    <span
+                                      className="block bg-[var(--gold-bright)]"
+                                      style={{ width: 6, height: 6, transform: "rotate(45deg)" }}
+                                    />
+                                    <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                                  </div>
+                                </div>
                               )}
                               <p
                                 className="font-arabic leading-[2.0] [text-align:justify]"
@@ -3937,89 +4415,26 @@ function Reader({
         )}
       </main>
 
-      {/* Bottom surah-switch bar, brought back: previous surah, the current
-          ayah number in the middle, next surah. Scrolling down slides it
-          away for full-screen reading, scrolling up brings it back, and at
-          the very bottom of the surah it always shows. */}
+      {/* The main bottom menu, inside the reader too: always visible
+          while reading, never hiding on scroll. It is the reader's
+          sole bottom bar — the surah-switch bar is gone; surah
+          switching now lives in the dropdown on the header name.
+          The mushaf view keeps its clean layout with no bottom bar. */}
       {!settings.arabicOnly && (
-      <nav
-        aria-label="সূরা সুইচ"
-        inert={!switchBarVisible}
-        aria-hidden={!switchBarVisible}
-        className={`fixed inset-x-0 bottom-0 z-40 pb-safe motion-safe:transition-transform motion-safe:duration-300 ${
-          switchBarVisible ? "translate-y-0" : "pointer-events-none translate-y-full"
-        }`}
-      >
-        <div className="mx-auto max-w-3xl px-1.5 pb-2">
-          <div className="star-pattern grid grid-cols-[1fr_auto_1fr] items-stretch gap-0.5 rounded-2xl bg-[var(--header)] px-0.5 py-1.5 text-[var(--on-header)] shadow-xl">
-            {prevSurah ? (
-              <button
-                type="button"
-                onClick={() => onOpenSurah(prevSurah.number)}
-                aria-label={`আগের সূরা: ${prevSurah.bengaliName || prevSurah.englishName} — খুলুন`}
-                className="flex min-h-[52px] min-w-0 items-center gap-0.5 rounded-xl pl-0 pr-1 text-left"
-              >
-                <span className="shrink-0 text-[var(--gold-bright)]">
-                  <Icon d={I.chevL} size={20} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[11px] font-semibold leading-4 text-[var(--header-dim)]">
-                    আগের সূরা
-                  </span>
-                  <span className="block text-[13px] font-bold leading-4">
-                    {prevSurah.bengaliName || prevSurah.englishName}
-                  </span>
-                </span>
-              </button>
-            ) : (
-              <span className="flex min-h-[52px] items-center pl-1 pr-1 text-[12px] font-semibold text-[var(--header-dim)]">
-                প্রথম সূরা
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowGoTo(true)}
-              aria-label={`এখন পড়ছেন আয়াত ${bn(currentAyah)}, মোট ${bn(surah.ayahCount)} আয়াতের মধ্যে — অন্য সূরার আয়াতে যেতে ট্যাপ করুন`}
-              className="flex min-h-[52px] shrink-0 flex-col items-center justify-center rounded-xl px-1"
-            >
-              <span className="text-[12px] font-semibold leading-4 text-[var(--header-dim)]">
-                আয়াত
-              </span>
-              <span className="flex h-7 items-center rounded-full bg-[var(--gold-bright)] px-2.5 text-[13px] font-bold leading-none text-[var(--on-gold)] shadow">
-                {bn(currentAyah)}/{bn(surah.ayahCount)} ⇅
-              </span>
-            </button>
-            {nextSurah ? (
-              <button
-                type="button"
-                onClick={() => onOpenSurah(nextSurah.number)}
-                aria-label={`পরের সূরা: ${nextSurah.bengaliName || nextSurah.englishName} — খুলুন`}
-                className="flex min-h-[52px] min-w-0 items-center justify-end gap-0.5 rounded-xl pl-1 pr-0 text-right"
-              >
-                <span className="min-w-0">
-                  <span className="block text-[11px] font-semibold leading-4 text-[var(--header-dim)]">
-                    পরের সূরা
-                  </span>
-                  <span className="block text-[13px] font-bold leading-4">
-                    {nextSurah.bengaliName || nextSurah.englishName}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[var(--gold-bright)]">
-                  <Icon d={I.chevR} size={20} />
-                </span>
-              </button>
-            ) : (
-              <span className="flex min-h-[52px] items-center justify-end pl-1 pr-1 text-right text-[12px] font-semibold text-[var(--header-dim)]">
-                শেষ সূরা
-              </span>
-            )}
-          </div>
-        </div>
-      </nav>
+        <BottomNav
+          tab={navTab}
+          onNavigate={onNavigateTab}
+          tikaCount={navTikaCount}
+          memorizeCount={navMemorizeCount}
+          shown
+        />
       )}
 
       {toast && (
-        <div className="fixed inset-x-0 bottom-28 z-50 flex justify-center px-4 pb-safe" role="status">
+        <div
+          className="fixed inset-x-0 bottom-28 z-50 flex justify-center px-4 pb-safe"
+          role="status"
+        >
           <p className="rounded-full bg-[var(--header)] px-4 py-2.5 font-semibold text-[var(--on-header)] shadow-xl">{toast}</p>
         </div>
       )}
@@ -4084,6 +4499,8 @@ function Reader({
           surahs={surahs}
           currentSurah={surah.number}
           currentAyah={currentAyah}
+          historyItems={historyItems}
+          onJumpHistory={jumpToHistory}
           onGo={(n, ayah) => {
             setShowGoTo(false);
             if (n === surah.number) scrollToAyah(ayah);
@@ -4174,9 +4591,11 @@ function BottomNav({
       <nav
         inert={!shown}
         aria-hidden={!shown}
-        className={`fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
-          shown ? "translate-y-0" : "pointer-events-none translate-y-full"
-        }`}
+        className={
+          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
+            shown ? "translate-y-0" : "pointer-events-none translate-y-full"
+          }`
+        }
         aria-label="প্রধান মেনু"
       >
         {moreOpen && hidden.length > 0 && (
@@ -5258,6 +5677,15 @@ function MemorizeView({
     if (n === undefined || !q.data) return;
     for (const a of q.data.ayahs) arabicByKey.set(`${n}:${a.number}`, a.arabic);
   });
+  // Bismillah per surah (already split out of ayah 1 by the surah
+  // payload): shown on its own line above the page's first ayah when a
+  // memorized range starts at ayah 1.
+  const bismillahBySurah = new Map<number, string>();
+  surahQueries.forEach((q, idx) => {
+    const n = surahNumbers[idx];
+    if (n === undefined || !q.data?.bismillah) return;
+    bismillahBySurah.set(n, q.data.bismillah);
+  });
   const groups = surahNumbers.map((n) => ({
     surah: n,
     items: items.filter((i) => i.surah === n),
@@ -5416,6 +5844,25 @@ function MemorizeView({
                       </p>
                     )}
                   </div>
+                  {/* Bismillah on its own line above the first ayah
+                      when the memorized range starts at ayah 1 — never
+                      joined with it. Surah 9 has none. */}
+                  {group.items.some((i) => i.ayah === 1) &&
+                    bismillahBySurah.get(group.surah) && (
+                      <div className="mb-6 mt-2 text-center" dir="rtl" lang="ar">
+                        <p className="font-arabic text-[28px] leading-relaxed">
+                          {bismillahBySurah.get(group.surah)}
+                        </p>
+                        <div className="mx-auto mt-3 flex max-w-[220px] items-center gap-2" aria-hidden="true">
+                          <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                          <span
+                            className="block bg-[var(--gold-bright)]"
+                            style={{ width: 6, height: 6, transform: "rotate(45deg)" }}
+                          />
+                          <span className="h-px flex-1 bg-[var(--gold-bright)]" />
+                        </div>
+                      </div>
+                    )}
                   <p className="font-arabic text-right text-[28px] leading-[2.2]" dir="rtl" lang="ar">
                     {group.items.flatMap((item) =>
                       Array.from(
@@ -6919,6 +7366,8 @@ export function App() {
             data = {
               ...data,
               progress: local.progress,
+              placeHistory: local.placeHistory ?? {},
+              hifzHistory: local.hifzHistory ?? {},
               savedNotes: local.savedNotes,
               lastNote: local.lastNote,
               categories: local.categories,
@@ -6986,27 +7435,50 @@ export function App() {
   );
 
   const onPlaceSaved = useCallback(
-    (surah: number, ayah: number, furthestAyah?: number) => {
+    (
+      surah: number,
+      ayah: number,
+      furthestAyah?: number,
+      mode?: "tafsir" | "hifz",
+      page?: number,
+    ) => {
       setLocalProgress((prev) => ({ ...prev, [surah]: ayah }));
       updateHome((old) => {
         const rest = old.progress.filter((p) => p.surah !== surah);
-        const progress =
-          ayah > 0
-            ? [
-                {
-                  surah,
-                  ayah,
-                  furthestAyah: Math.max(
-                    ayah,
-                    furthestAyah ?? 0,
-                    old.progress.find((p) => p.surah === surah)?.furthestAyah ?? 0,
-                  ),
-                  updatedAt: new Date().toISOString(),
-                },
-                ...rest,
-              ]
-            : rest;
-        return { ...old, progress };
+        const prevRow = old.progress.find((p) => p.surah === surah);
+        const now = Date.now();
+        // Clearing the place (ayah 0, "start over") drops both modes'
+        // histories for the surah along with the progress row.
+        if (ayah <= 0) {
+          const clearedPlace = { ...(old.placeHistory ?? {}) };
+          delete clearedPlace[surah];
+          const clearedHifz = { ...(old.hifzHistory ?? {}) };
+          delete clearedHifz[surah];
+          return { ...old, progress: rest, placeHistory: clearedPlace, hifzHistory: clearedHifz };
+        }
+        const placeHistory = { ...(old.placeHistory ?? {}) };
+        const hifzHistory = { ...(old.hifzHistory ?? {}) };
+        if (mode === "hifz" && page !== undefined) {
+          hifzHistory[surah] = pushHifzHistory(hifzHistory[surah] ?? [], page, ayah, now);
+        } else if (mode === "tafsir") {
+          // Defensive seed: a progress row from before histories
+          // existed contributes its single place as the first entry.
+          const seed: PlaceHistoryEntry[] =
+            !placeHistory[surah] && prevRow && prevRow.ayah > 0
+              ? [{ ayah: prevRow.ayah, updatedAt: Number(prevRow.updatedAt) || 0 }]
+              : [];
+          placeHistory[surah] = pushTafsirHistory(placeHistory[surah] ?? seed, ayah, now);
+        }
+        const progress = [
+          {
+            surah,
+            ayah,
+            furthestAyah: Math.max(ayah, furthestAyah ?? 0, prevRow?.furthestAyah ?? 0),
+            updatedAt: new Date().toISOString(),
+          },
+          ...rest,
+        ];
+        return { ...old, progress, placeHistory, hifzHistory };
       });
     },
     [updateHome],
@@ -7491,6 +7963,48 @@ export function App() {
     ? ({ ...colorPalette.vars, colorScheme: colorPalette.dark ? "dark" : "light" } as CSSProperties)
     : undefined;
 
+  // iPhone PWA safe areas follow the active theme: the page behind the
+  // app (html/body) and the theme-color meta track the theme's resolved
+  // --bg/--header, so the status-bar area and the home-indicator area
+  // render in the design's own colours instead of white/grey. Reads the
+  // resolved variables off the themed root, so any theme change — light
+  // ↔ dark, the system dark switch, a custom minimal colour — updates
+  // them too. The status-bar style follows the header colour (the
+  // header is what sits behind the status bar); the page colour-scheme
+  // follows the background colour.
+  useLayoutEffect(() => {
+    const root = appRootRef.current;
+    if (!root) return;
+    const apply = () => {
+      const cs = getComputedStyle(root);
+      const bg = (cs.getPropertyValue("--bg") || "#f6efdc").trim();
+      const header = (cs.getPropertyValue("--header") || "#07382a").trim();
+      document.documentElement.style.backgroundColor = bg;
+      document.body.style.backgroundColor = bg;
+      document.documentElement.style.colorScheme = cssColorIsDark(bg) ? "dark" : "light";
+      let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.name = "theme-color";
+        document.head.appendChild(meta);
+      }
+      meta.content = header;
+      let sb = document.querySelector<HTMLMetaElement>(
+        'meta[name="apple-mobile-web-app-status-bar-style"]',
+      );
+      if (!sb) {
+        sb = document.createElement("meta");
+        sb.name = "apple-mobile-web-app-status-bar-style";
+        document.head.appendChild(sb);
+      }
+      sb.content = cssColorIsDark(header) ? "black-translucent" : "default";
+    };
+    apply();
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [themeClass, themeStyle]);
+
   let body: ReactNode;
   if (homeQuery.isPending && !home) {
     body = (
@@ -7529,6 +8043,15 @@ export function App() {
         sync={syncInfo}
         savedNotes={home.savedNotes.filter((n) => n.surah === meta.number)}
         memorizeItems={home.memorize.filter((i) => i.surah === meta.number)}
+        placeHistory={home.placeHistory?.[meta.number] ?? []}
+        hifzHistory={home.hifzHistory?.[meta.number] ?? []}
+        navTab={tab}
+        navTikaCount={home.savedNotes.length}
+        navMemorizeCount={home.memorize.length}
+        onNavigateTab={(next) => {
+          setOpenTarget(null);
+          navigate(next);
+        }}
         onSettingsChange={changeSettings}
         onBack={() => {
           setOpenTarget(null);
