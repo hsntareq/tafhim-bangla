@@ -1,0 +1,16 @@
+rules_version = '2';
+
+// Tafhim Bangla — personal data lives in one document per signed-in user:
+// users/{uid}. A user can read and write only their own document.
+// Apply in the Firebase console: Firestore Database → Rules → paste → Publish.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+    // Nothing else is stored in this project's Firestore.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
