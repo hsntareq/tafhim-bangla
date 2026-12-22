@@ -30,6 +30,6 @@ To refresh the bundled tafsir (re-fetches tafheembangla.com with the hosted app'
 
 ## Notes
 
-- The PWA manifest is generated at runtime; the app icon is `icon.svg` (SVG is used because binary files cannot be pushed through the GitHub API used to publish this repo).
+- The PWA manifest is generated at runtime; the app icon is the PNG logo (`src/assets/tafhim-bangla-logo-512.png` / `tafhim-bangla-logo-192.png`, also used as favicon, apple-touch-icon and the header/loading mark).
 - Tajweed example audio streams from Quran.com's CDN (`audio.qurancdn.com`) and needs internet; in the hosted app the clips were bundled for offline playback.
 - Tafsir source: [tafheembangla.com](https://tafheembangla.com) (Tafhimul Quran). Arabic text: [AlQuran Cloud](https://alquran.cloud). Word-by-word: [Quran.com API v4](https://api.quran.com).

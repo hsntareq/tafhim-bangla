@@ -38,9 +38,10 @@ if (!result.success) {
 
 cpSync(join(root, "app.css"), join(dist, "assets/app.css"));
 cpSync(join(root, "index.html"), join(dist, "index.html"));
-cpSync(join(root, "src/assets/icon.svg"), join(dist, "icon.svg"));
+cpSync(join(root, "src/assets/tafhim-bangla-logo-512.png"), join(dist, "tafhim-bangla-logo-512.png"));
+cpSync(join(root, "src/assets/tafhim-bangla-logo-192.png"), join(dist, "tafhim-bangla-logo-192.png"));
 cpSync(join(root, "data"), join(dist, "data"), { recursive: true });
 
 for (const o of result.outputs) console.log("built", o.path, `(${o.size} bytes)`);
-console.log("copied dist/assets/app.css, dist/index.html, dist/icon.svg, dist/data/");
+console.log("copied dist/assets/app.css, dist/index.html, dist/tafhim-bangla-logo-512.png, dist/tafhim-bangla-logo-192.png, dist/data/");
 console.log("dist ready:", existsSync(join(dist, "index.html")) ? "ok" : "MISSING index.html");
