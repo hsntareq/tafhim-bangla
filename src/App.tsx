@@ -1413,17 +1413,25 @@ function SettingsSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="পাঠের সেটিংস">
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div ref={sheetRef} className="relative h-dvh w-full max-w-lg overflow-y-auto bg-[var(--surface)] px-5 pb-safe text-[var(--text)] shadow-2xl [overflow-anchor:none] sm:h-auto sm:max-h-[88dvh] sm:rounded-3xl">
-        {/* Sticky title + cross: however far the settings are scrolled,
-            the cross stays on screen so the sheet can be closed from
-            anywhere. Negative margins stretch the bar over the sheet's
-            own padding so nothing shows through beside it. */}
-        <div className="sticky top-0 z-20 -mx-5 mb-4 flex items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 py-2.5">
+      {/* Header sits ABOVE the scrolling body (flex column), never sticky
+          inside it: on iPhone the old sticky header hid under the status
+          bar and scrolled away, and the old h-dvh sheet ended ~57px short
+          of the screen bottom (100dvh computes short of the viewport in
+          the iOS PWA — pixel-proved from the user's screenshot: the sheet
+          ended at ~795px of an 852px viewport, body background showing).
+          h-full of this fixed overlay is the true height. The header's
+          top padding clears the status bar (safe-area inset + 10px). */}
+      <div className="relative flex h-full w-full max-w-lg flex-col bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:h-auto sm:max-h-[88dvh] sm:rounded-3xl">
+        <div
+          className="flex shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 pb-2.5"
+          style={{ paddingTop: "calc(0.625rem + var(--twsa-safe-area-inset-top, 0px))" }}
+        >
           <h2 className="text-lg font-bold">পাঠের সেটিংস</h2>
           <button type="button" aria-label="বন্ধ করুন" onClick={onClose} className="-mr-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
             <Icon d={I.x} size={22} />
           </button>
         </div>
+        <div ref={sheetRef} className="min-h-0 flex-1 overflow-y-auto px-5 pb-safe pt-4 [overflow-anchor:none]">
 
         {/* লগইন ও সিঙ্ক — সবার আগে। লগইন না করলে সব ডেটা এই ডিভাইসের
             ব্রাউজারেই লোকালে সেভ থাকে; লগইন থাকলে অনলাইনে সিঙ্ক হয়। */}
@@ -1793,6 +1801,7 @@ function SettingsSheet({
             aria-label="উপরের বারের লেবেলের লেখা দেখান"
           />
         </label>
+        </div>
       </div>
     </div>
   );
@@ -4260,8 +4269,11 @@ function Reader({
                         selected={wordSel?.ayah === ayah.number ? wordSel.index : null}
                         onWord={(index) => setWordSel({ ayah: ayah.number, index })}
                       />{" "}
-                      <span className="whitespace-nowrap text-[0.72em] text-[var(--gold)]">
-                        ﴿{arNum(ayah.number)}﴾
+                      <span
+                        className="mx-0.5 whitespace-nowrap align-middle text-[0.72em] font-bold leading-none text-[var(--gold)]"
+                        aria-label={`আয়াত ${bn(ayah.number)}`}
+                      >
+                        {arNum(ayah.number)}
                       </span>
                     </p>
 
