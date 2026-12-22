@@ -361,10 +361,21 @@ function readMirrorState(scope: string): UserState {
         if (list.length > 0) s.hifzHistory[n] = list;
       }
     }
-    s.savedNotes = home.savedNotes ?? [];
-    s.lastNote = home.lastNote ?? null;
-    s.categories = home.categories ?? [];
-    s.memorize = home.memorize ?? [];
+    // A bogus entry (e.g. null) in the on-device mirror must never crash
+    // a tab: the same shape guards as normalizeState (Firestore) apply.
+    s.savedNotes = (home.savedNotes ?? []).filter(
+      (n): n is NoteRow => n && typeof n.surah === "number" && typeof n.noteNo === "number",
+    );
+    s.lastNote =
+      home.lastNote && typeof home.lastNote.surah === "number" && typeof home.lastNote.noteNo === "number"
+        ? home.lastNote
+        : null;
+    s.categories = (home.categories ?? []).filter(
+      (c): c is CategoryRow => c && typeof c.id === "number" && typeof c.name === "string",
+    );
+    s.memorize = (home.memorize ?? []).filter(
+      (m): m is MemorizeRow => m && typeof m.surah === "number" && typeof m.ayah === "number",
+    );
     s.settings = { ...DEFAULT_SETTINGS, ...(home.settings ?? {}) };
     return s;
   } catch {

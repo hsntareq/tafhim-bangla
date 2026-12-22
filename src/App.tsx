@@ -301,7 +301,7 @@ async function doFlushPending(): Promise<void> {
       const args = applyRemap(op.args) as { tempId?: number; name?: string };
       try {
         if (op.action === "createCategory") {
-          const { category } = await api.createCategory({ name: args.name ?? "" });
+          const category = await api.createCategory({ name: args.name ?? "" });
           if (typeof args.tempId === "number") remap.set(args.tempId, category.id);
         } else {
           await runAction(op.action, args);
@@ -756,14 +756,117 @@ function TajweedText({ text }: { text: string }) {
       {parseTajweed(text).map((p, i) =>
         p.code ? (
           <span key={i} className={`tj-${p.code}`}>
-            {p.text}
+            <AlefSafe text={p.text} />
           </span>
         ) : (
-          <span key={i}>{p.text}</span>
+          <span key={i}>
+            <AlefSafe text={p.text} />
+          </span>
         ),
       )}
     </>
   );
+}
+
+// U+0672 (alef with wavy hamza above, e.g. the second alif of
+// السَّمَاوَاتِ) is drawn as a filled disc inside a dotted ring in the
+// KFGQPC Uthmanic font, so it never reads as an alif there — while the
+// other Arabic fonts draw it as a clear alef with a wavy hamza above.
+// Render just that one character in a font that draws it as an alif
+// (Scheherazade New first — the app's own fallback for the uthmanic
+// stack). The text itself is untouched: same characters, same order,
+// only a span boundary and font change, so copy-paste, word taps and
+// the saved place all see the exact same text. The dagger alef U+0670
+// is left alone — it already renders as a small stroke in every font,
+// and wrapping a combining mark in another font would misplace it.
+const WAVY_ALEF_FONT =
+  "'Scheherazade New', 'Noto Naskh Arabic', 'Amiri', 'Traditional Arabic', serif";
+
+function AlefSafe({ text }: { text: string }) {
+  const nodes: ReactNode[] = [];
+  let buf = "";
+  let k = 0;
+  for (const ch of text) {
+    if (ch === "ٲ") {
+      if (buf) {
+        nodes.push(buf);
+        buf = "";
+      }
+      nodes.push(
+        <span key={k++} style={{ fontFamily: WAVY_ALEF_FONT }}>
+          {"ٲ"}
+        </span>,
+      );
+    } else {
+      buf += ch;
+    }
+  }
+  if (buf) nodes.push(buf);
+  return <>{nodes}</>;
+}
+
+// ---------- Browser back button closes sheets ----------
+// The app has no router, so pressing the browser back button while a
+// sheet is open would otherwise leave the app. Instead, every open
+// sheet pushes one same-URL history entry; a back press pops that entry
+// and closes the topmost sheet. When no sheet is open, back behaves
+// normally (the popstate handler finds an empty stack and does nothing,
+// and the browser navigates as usual). In the PWA there is no browser
+// chrome, so this is harmless there — pushState just adds an entry
+// nobody presses back on.
+const sheetBackStack: Array<{ key: string; close: () => void }> = [];
+let suppressNextSheetPop = false;
+
+// Register a sheet (or modal panel) with the back-button manager while
+// it is open. `open` flips true when the sheet opens and false when it
+// closes; `onClose` is the sheet's own close handler.
+function useSheetHistory(key: string, open: boolean, onClose: () => void) {
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  useEffect(() => {
+    if (!open) return;
+    const entry = { key, close: () => closeRef.current() };
+    sheetBackStack.push(entry);
+    try {
+      history.pushState({ sheet: key }, "");
+    } catch {
+      // Odd embed / private mode: back-to-close just doesn't apply.
+    }
+    return () => {
+      const i = sheetBackStack.findIndex((s) => s.key === key);
+      if (i === -1) return; // already closed by a back press
+      sheetBackStack.splice(i, 1);
+      if (i === sheetBackStack.length) {
+        // It was the topmost sheet: step back over the entry we pushed,
+        // so a later Back doesn't need an extra press to leave the app.
+        // The popstate this causes is swallowed by the App listener.
+        suppressNextSheetPop = true;
+        try {
+          history.back();
+        } catch {
+          suppressNextSheetPop = false;
+        }
+      }
+    };
+  }, [open, key]);
+}
+
+// Call once, in App: the single popstate listener for all sheets.
+function useSheetBackButton() {
+  useEffect(() => {
+    const onPopState = () => {
+      if (suppressNextSheetPop) {
+        suppressNextSheetPop = false;
+        return;
+      }
+      const top = sheetBackStack[sheetBackStack.length - 1];
+      if (!top) return; // no sheet open — normal back behaviour
+      sheetBackStack.pop();
+      top.close();
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 }
 
 type WordMeaning = {
@@ -818,9 +921,13 @@ function ClickableArabic({
       {tokens.map((token, i) => {
         const inner = token.chunks.map((c, j) =>
           c.code ? (
-            <span key={j} className={`tj-${c.code}`}>{c.text}</span>
+            <span key={j} className={`tj-${c.code}`}>
+              <AlefSafe text={c.text} />
+            </span>
           ) : (
-            <span key={j}>{c.text}</span>
+            <span key={j}>
+              <AlefSafe text={c.text} />
+            </span>
           ),
         );
         if (!clickable || !isWord(token.plain)) {
@@ -895,7 +1002,7 @@ function WordSheet({
         </div>
         <div className="px-5 py-5 text-center">
           <p className="font-arabic text-[44px] leading-[1.7] text-[var(--accent)]" dir="rtl" lang="ar">
-            {word.arabic}
+            <AlefSafe text={word.arabic} />
           </p>
           {word.transliteration && (
             <p className="mt-1 text-sm italic text-[var(--dim)]">{word.transliteration}</p>
@@ -1377,6 +1484,8 @@ function SettingsSheet({
 }) {
   const viewer = useSpaceViewer();
   const [showLogin, setShowLogin] = useState(false);
+  // Browser back closes the login sheet instead of leaving the app.
+  useSheetHistory("login", showLogin, () => setShowLogin(false));
   const [busy, setBusy] = useState<"sync" | "migrate" | "signout" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const identified = sync.scope !== "guest";
@@ -2207,7 +2316,7 @@ function RefAyahPanel({ surah, ayah }: { surah: number; ayah: number }) {
         </p>
       ) : null}
       <p dir="rtl" lang="ar" className="font-arabic mb-3 text-right text-[28px] leading-[2.2]">
-        {a.arabic}
+        <AlefSafe text={a.arabic} />
       </p>
       {a.bengali ? <p className="text-[16px] leading-8">{a.bengali}</p> : null}
     </div>
@@ -3012,7 +3121,6 @@ function Reader({
   onNoteRead: (note: NoteTarget) => void;
 }) {
   const [showSettings, setShowSettings] = useState(false);
-  const [headerVisible, setHeaderVisible] = useState(true);
   const [showGoTo, setShowGoTo] = useState(false);
   // Surah dropdown from the header name: lists all 114 surahs; tapping
   // one opens it at its saved place. The list scrolls the current
@@ -3053,9 +3161,6 @@ function Reader({
   const savedAyahRef = useRef<number | null>(null);
   savedAyahRef.current = savedAyah;
   const atBottomRef = useRef(false);
-  // Anchor for hide-on-scroll: only moves once a threshold is crossed, so
-  // slow reading scrolls still accumulate toward hiding/showing.
-  const headerAnchorRef = useRef(0);
   const headerRef = useRef<HTMLElement | null>(null);
 
   const surahQuery = useQuery({
@@ -3211,6 +3316,26 @@ function Reader({
     [tafsir],
   );
 
+  // Browser back closes the open sheet/panel instead of leaving the app
+  // (see useSheetHistory). Each entry mirrors one rendered sheet below;
+  // the close handler is the sheet's own.
+  useSheetHistory("note", noteIndex !== null && !!allNotes[noteIndex], () =>
+    setNoteIndex(null),
+  );
+  useSheetHistory("empty-note", !!emptyNote, () => setEmptyNote(null));
+  useSheetHistory("settings-reader", showSettings, () => setShowSettings(false));
+  useSheetHistory("intro", showIntro && !!tafsir?.intro, () => setShowIntro(false));
+  useSheetHistory("word", !!wordSel && !!wordsByAyah.get(wordSel.ayah), () =>
+    setWordSel(null),
+  );
+  useSheetHistory("goto", showGoTo, () => setShowGoTo(false));
+  useSheetHistory(
+    "page-go",
+    showPageGo && pageIdx !== null && !!mushafGroups[pageIdx]?.page,
+    () => setShowPageGo(false),
+  );
+  useSheetHistory("surah-list", showSurahList, () => setShowSurahList(false));
+
   const savedNoteByKey = useMemo(
     () => new Map(savedNotes.map((n) => [`${n.ayah}:${n.noteNo}`, n])),
     [savedNotes],
@@ -3363,7 +3488,7 @@ function Reader({
     };
     const onScroll = (e: Event) => {
       // Only the scroller that holds the reader counts, not a sheet's own
-      // inner scroll (same guard as the hide-on-scroll header).
+      // inner scroll (same guard as the reader-header scroll listener).
       if (
         e.target instanceof HTMLElement &&
         headerRef.current &&
@@ -3408,15 +3533,16 @@ function Reader({
     };
   }, [persistPlace]);
 
-  // Hide the sticky header while scrolling down through the surah so the
-  // page gets the full screen; scrolling back up (or reaching the top)
-  // brings it back. Programmatic jumps (resume / go-to ayah) don't hide it.
+  // The sticky header stays visible while reading — scrolling down no
+  // longer slides it away, so the surah name, ayah pill and settings
+  // are always in reach inside a surah (the bottom menu already stays
+  // visible the same way). This listener now only tracks whether the
+  // reader is at the bottom, which the bookmark scroll-spy reads.
   useEffect(() => {
-    headerAnchorRef.current = 0;
     // Capture phase: the shell may scroll an inner container rather than
     // the window, and element scroll events don't bubble. Only the
     // scroller that actually contains the header counts (a sheet's own
-    // inner scroll must not hide it).
+    // inner scroll must not move it).
     const onScroll = (e: Event) => {
       const target = e.target;
       let y: number;
@@ -3431,19 +3557,6 @@ function Reader({
           y + window.innerHeight >= document.documentElement.scrollHeight - 80;
       }
       atBottomRef.current = nearBottom;
-      if (programmaticRef.current || y <= 120) {
-        headerAnchorRef.current = y;
-        setHeaderVisible(true);
-        return;
-      }
-      const delta = y - headerAnchorRef.current;
-      if (delta > 40) {
-        headerAnchorRef.current = y;
-        setHeaderVisible(false);
-      } else if (delta < -24) {
-        headerAnchorRef.current = y;
-        setHeaderVisible(true);
-      }
     };
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
     return () => window.removeEventListener("scroll", onScroll, { capture: true });
@@ -3727,15 +3840,11 @@ function Reader({
       {/* Sticky reader header — one slim row only, so it stops eating the
           page: back, surah name with its small info line (revelation,
           ayah count, saved pin) tucked under it inside the same row,
-          ayah pill, শুধু আরবি and settings. Scrolling down slides it
-          away; scrolling back up brings it back. */}
+          ayah pill, শুধু আরবি and settings. It stays visible while
+          reading, never sliding away on scroll down. */}
       <header
         ref={headerRef}
-        inert={!headerVisible}
-        aria-hidden={!headerVisible}
-        className={`star-pattern sticky top-0 z-40 bg-[var(--header)] text-[var(--on-header)] shadow-md motion-safe:transition-transform motion-safe:duration-300 ${
-          headerVisible ? "translate-y-0" : "pointer-events-none -translate-y-full"
-        }`}
+        className="star-pattern sticky top-0 z-40 translate-y-0 bg-[var(--header)] text-[var(--on-header)] shadow-md"
       >
         <div className="mx-auto max-w-3xl px-2 pt-safe">
           <div className="flex min-h-[52px] items-center">
@@ -3875,13 +3984,14 @@ function Reader({
         </div>
       ) : null}
 
-      {/* Extra bottom padding (pb-36) so the fixed main-menu bar at the
-          bottom never covers the end of the surah. */}
+      {/* Bottom padding (pb-28) so the fixed main-menu bar at the
+          bottom never covers the end of the surah — 144px (pb-36) left
+          a wide empty band above the bar at the end of a surah. */}
       <main
         className={
           settings.arabicOnly
             ? "mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col sm:px-5 sm:py-2.5"
-            : "mx-auto max-w-3xl pb-36 sm:px-5 sm:pt-2.5"
+            : "mx-auto max-w-3xl pb-28 sm:px-5 sm:pt-2.5"
         }
       >
         {!settings.arabicOnly && banner && (
@@ -4901,7 +5011,7 @@ function OfflineView({
         subtitle="সবগুলো সূরা একসাথে, অথবা একটা একটা করে ডিভাইসে নামিয়ে রাখুন — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
         <section
           aria-label="অফলাইন ডাউনলোডের অবস্থা"
           className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5197,7 +5307,7 @@ function TajweedView({
         subtitle="পড়ার সময় আরবি হরফে যে রঙগুলো দেখা যায়, কোন রঙে কোন নিয়ম — আর প্রতিটি হরফ মুখের কোথা থেকে বের হয় (মাখরাজ)।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
         <section
           aria-label="তাজভীদ রঙের সেট বেছে নিন"
           className="mb-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5312,7 +5422,14 @@ function ViewHeader({
 }) {
   return (
     <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-      <div className="mx-auto flex max-w-3xl items-start justify-between gap-3 px-4 pb-6 pt-6 sm:px-6">
+      {/* Title clears the status bar (safe-area inset + 1rem): it used to
+          start 24px from the top, under the status bar and the top
+          scrim's fade, so the title read as a ghost and the top band
+          looked empty. pb-4 (was pb-6) claws a little height back. */}
+      <div
+        className="mx-auto flex max-w-3xl items-start justify-between gap-3 px-4 pb-4 sm:px-6"
+        style={{ paddingTop: "calc(var(--twsa-safe-area-inset-top, 0px) + 1rem)" }}
+      >
         <div>
           <h1 className="text-[26px] font-bold leading-tight">{title}</h1>
           <p className="mt-1 max-w-md text-[15px] leading-6 text-[var(--header-dim)]">{subtitle}</p>
@@ -5499,7 +5616,7 @@ function TikaView({
         subtitle="যে টিকা পড়ছিলেন তা এখানে থাকবে — শেষ পড়া টিকা আর নিজে সেভ করা টিকাগুলো, টপিক অনুযায়ী সাজানো যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
         {home.lastNote && (
           <section aria-label="শেষ পড়া টিকা" className="mb-6">
             <LastNoteCard
@@ -5773,7 +5890,7 @@ function MemorizeView({
         subtitle="হেফজ কুরআনের পৃষ্ঠার মতো সাজানো — আয়াত লুকিয়ে নিজে নিজে যাচাই করুন, ট্যাপ করলেই আবার দেখা যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
         {home.memorize.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[var(--surface)] px-3.5 py-1.5 text-sm font-bold shadow-sm">
@@ -5913,7 +6030,7 @@ function MemorizeView({
                                   : undefined
                               }
                             >
-                              {text ?? "…"}
+                              <AlefSafe text={text ?? "…"} />
                             </span>{" "}
                             <span
                               className={`whitespace-nowrap text-[0.7em] ${
@@ -6395,6 +6512,64 @@ const THEMATIC_TOPICS: Array<{
   },
 ];
 
+// Thematic topic items all show the same layout: reference on the left,
+// memorize button on the right, and below them the ayah's Bengali
+// meaning in full, spanning the full width. The meaning comes from the
+// same surah data the reader uses (offline-first, cached under the same
+// ["surah", n] query key), so opening a topic costs at most one fetch
+// per surah, and a surah the reader already opened costs nothing.
+function TopicAyahMeaning({
+  surah,
+  ayah,
+  ayahEnd,
+}: {
+  surah: number;
+  ayah: number;
+  ayahEnd?: number;
+}) {
+  const q = useQuery({
+    queryKey: ["surah", surah],
+    queryFn: async (): Promise<SurahData> => {
+      const offline = await getOfflineSurah(surah);
+      if (offline) return offline.surah;
+      try {
+        const data = await api.getSurah({ surah });
+        cacheSet(`surah:${surah}`, data);
+        return data;
+      } catch (e) {
+        const cached = cacheGet<SurahData>(`surah:${surah}`);
+        if (cached) return cached;
+        throw e;
+      }
+    },
+    placeholderData: () => cacheGet<SurahData>(`surah:${surah}`) ?? undefined,
+    staleTime: Infinity,
+  });
+  const end = ayahEnd && ayahEnd > ayah ? ayahEnd : ayah;
+  const texts = (q.data?.ayahs ?? [])
+    .filter((a) => a.number >= ayah && a.number <= end)
+    .map((a) => ({ n: a.number, text: a.bengali }));
+  if (texts.length === 0) {
+    if (q.isPending)
+      return (
+        <p className="pt-1 text-[15px] leading-7 text-[var(--dim)]">অর্থ লোড হচ্ছে…</p>
+      );
+    return null;
+  }
+  return (
+    <div className="space-y-1 pt-1">
+      {texts.map((t) => (
+        <p key={t.n} className="text-[16px] leading-7">
+          {end > ayah && (
+            <span className="font-bold text-[var(--dim)]">আয়াত {bn(t.n)}: </span>
+          )}
+          {t.text}
+        </p>
+      ))}
+    </div>
+  );
+}
+
 function CategoriesView({
   home,
   onOpenNote,
@@ -6473,7 +6648,7 @@ function CategoriesView({
         subtitle="সেভ করা টিকা আর মুখস্ত আয়াত নিজের মতো করে ভাগ করে রাখুন — যেমন দোয়া, আকীদা, পরিবার।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
         <section aria-label="নতুন টপিক বানান" className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 shadow-sm">
           <h2 className="font-bold">নতুন টপিক বানান</h2>
           <form
@@ -6610,47 +6785,50 @@ function CategoriesView({
                                 {bn(theme.refs.filter((x) => x.group === r.group).length)}টি)
                               </h3>
                             )}
-                          <div className="flex items-center gap-2 rounded-xl bg-[var(--tafsir-bg)] px-3.5 py-2.5">
-                            <button
-                              type="button"
-                              onClick={() => onOpenAyah(r.surah, r.ayah)}
-                              className="min-w-0 flex-1 text-left font-bold"
-                              aria-label={`সূরা ${nameOf(r.surah)} ${ayahRangeLabel({ ayah: r.ayah, ayahEnd: r.ayahEnd ?? r.ayah })} পড়ুন`}
-                            >
-                              সূরা {nameOf(r.surah)} ·{" "}
-                              {ayahRangeLabel({ ayah: r.ayah, ayahEnd: r.ayahEnd ?? r.ayah })}
-                              <span className="block text-[13px] font-semibold text-[var(--dim)]">
-                                {bn(r.surah)}:{bn(r.ayah)}
-                                {r.ayahEnd && r.ayahEnd > r.ayah ? `–${bn(r.ayahEnd)}` : ""}
+                          <div className="rounded-xl bg-[var(--tafsir-bg)] px-3.5 py-2.5">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onOpenAyah(r.surah, r.ayah)}
+                                className="min-w-0 flex-1 text-left font-bold"
+                                aria-label={`সূরা ${nameOf(r.surah)} ${ayahRangeLabel({ ayah: r.ayah, ayahEnd: r.ayahEnd ?? r.ayah })} পড়ুন`}
+                              >
+                                সূরা {nameOf(r.surah)} ·{" "}
+                                {ayahRangeLabel({ ayah: r.ayah, ayahEnd: r.ayahEnd ?? r.ayah })}
+                                <span className="block text-[13px] font-semibold text-[var(--dim)]">
+                                  {bn(r.surah)}:{bn(r.ayah)}
+                                  {r.ayahEnd && r.ayahEnd > r.ayah ? `–${bn(r.ayahEnd)}` : ""}
+                                </span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={inMemorize}
+                                aria-pressed={inMemorize}
+                                onClick={() => onAddMemorize(r.surah, r.ayah, r.ayahEnd)}
+                                className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold ${
+                                  inMemorize
+                                    ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                                    : "border border-[var(--border)] bg-[var(--surface)]"
+                                }`}
+                              >
+                                <Icon d={inMemorize ? I.check : I.grad} size={15} />
+                                {inMemorize ? "মুখস্তে আছে" : "মুখস্তে যোগ"}
+                              </button>
+                            </div>
+                            {r.opening && (
+                              <span
+                                dir="rtl"
+                                className="font-arabic block pt-2 text-right text-[19px] font-normal leading-relaxed"
+                              >
+                                {r.opening}…
                               </span>
-                              {r.opening && (
-                                <span
-                                  dir="rtl"
-                                  className="font-arabic block pt-1 text-right text-[19px] font-normal leading-relaxed"
-                                >
-                                  {r.opening}…
-                                </span>
-                              )}
-                              {r.label && (
-                                <span className="block pt-0.5 text-[13px] font-semibold leading-relaxed text-[var(--dim)]">
-                                  {r.label}
-                                </span>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={inMemorize}
-                              aria-pressed={inMemorize}
-                              onClick={() => onAddMemorize(r.surah, r.ayah, r.ayahEnd)}
-                              className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-sm font-bold ${
-                                inMemorize
-                                  ? "bg-[var(--accent)] text-[var(--on-accent)]"
-                                  : "border border-[var(--border)] bg-[var(--surface)]"
-                              }`}
-                            >
-                              <Icon d={inMemorize ? I.check : I.grad} size={15} />
-                              {inMemorize ? "মুখস্তে আছে" : "মুখস্তে যোগ"}
-                            </button>
+                            )}
+                            {r.label && (
+                              <span className="block pt-1 text-[13px] font-semibold leading-relaxed text-[var(--dim)]">
+                                {r.label}
+                              </span>
+                            )}
+                            <TopicAyahMeaning surah={r.surah} ayah={r.ayah} ayahEnd={r.ayahEnd} />
                           </div>
                           </div>
                         );
@@ -6972,7 +7150,14 @@ function HomeView({
           ট্যাব বারটা ঠিক এর নিচে একই সবুজ সেকশনে (স্টিকি), সার্চ
           নিচের অংশে; কৃতিত্ব ও লিংক ফুটারে। */}
       <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-        <div className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
+        {/* Title clears the status bar (safe-area inset + 1rem): it used to
+            start 24px from the top, under the status bar and the top
+            scrim's fade, while a separate empty pt-safe band below it
+            pushed the filter bar down — that band is gone now. */}
+        <div
+          className="mx-auto max-w-3xl px-4 sm:px-6"
+          style={{ paddingTop: "calc(var(--twsa-safe-area-inset-top, 0px) + 1rem)" }}
+        >
           {/* দুটো লেখা মিলিয়ে আইকনের সমান হাইট (৬৪px): উপরের লাইন
               আইকনের মাথায়, শিরোনাম (ফোনে দুই লাইন) আইকনের তলায়। */}
           <div className="flex items-stretch justify-between gap-3">
@@ -7014,7 +7199,6 @@ function HomeView({
       <div className="sticky top-0 z-30">
         {/* সেফ-এরিয়ার ফালিটা স্লাইড করা সেকশনের উপরে থাকে, নইলে
             লুকানো বারের তলাটা ওই জায়গায় উঁকি দেয়। */}
-        <div className="relative z-10 bg-[var(--header)] pt-safe" aria-hidden="true" />
         <div
           className="star-pattern bg-[var(--header)] motion-safe:transition-transform motion-safe:duration-300"
           style={{ transform: barsVisible ? undefined : `translateY(-${topBarH + 8}px)` }}
@@ -7141,7 +7325,7 @@ function HomeView({
         </div>
       </div>
 
-      <main className="mx-auto max-w-3xl px-4 pb-28 pt-0.5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pb-4 pt-0.5 sm:px-6">
         {/* হোমে সরাসরি পুরো সূরার তালিকা */}
         <section aria-label="সূরার তালিকা">
           <div className="mt-1 space-y-2">
@@ -7276,10 +7460,16 @@ function normalizeHome(data: Home): Home {
       bengaliMeaning: decodeEntities(s.bengaliMeaning),
     })),
     // A bogus টিকা ০ saved or last-read before that fix never shows again.
-    savedNotes: (data.savedNotes ?? []).filter((n) => n.noteNo > 0),
+    // Null entries in any list (e.g. a poisoned on-device mirror) are
+    // dropped too — a null category used to white-screen the Topics tab.
+    savedNotes: (data.savedNotes ?? []).filter((n) => n && n.noteNo > 0),
     lastNote: data.lastNote && data.lastNote.noteNo > 0 ? data.lastNote : null,
-    categories: data.categories ?? [],
-    memorize: (data.memorize ?? []).map((i) => ({ ...i, ayahEnd: i.ayahEnd ?? i.ayah })),
+    categories: (data.categories ?? []).filter(
+      (c) => c && typeof c.id === "number" && typeof c.name === "string",
+    ),
+    memorize: (data.memorize ?? [])
+      .filter((i) => i && typeof i.surah === "number" && typeof i.ayah === "number")
+      .map((i) => ({ ...i, ayahEnd: i.ayahEnd ?? i.ayah })),
     settings: mergeSettings(data.settings),
   };
 }
@@ -7311,6 +7501,11 @@ export function App() {
     note: { ayah: number; noteNo: number } | null;
   } | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  // Browser back closes the topmost open sheet instead of leaving the
+  // app (one popstate listener for all sheets; each sheet registers
+  // itself with useSheetHistory where it is rendered).
+  useSheetBackButton();
+  useSheetHistory("settings-home", showSettings, () => setShowSettings(false));
   // নিচে স্ক্রল করলে উপরের বার (ছাঁকনি + সেটিংস) আর নিচের বটম মেনু
   // লুকিয়ে যায়, উপরে ফিরলেই আবার আসে; সূরা খোঁজার অংশটা স্টিকি
   // থাকেই। রিডারের নিজের হেডার/বার আগের মতোই আলাদা চলে।
@@ -7577,7 +7772,7 @@ export function App() {
       const tempId = -Date.now();
       updateHome((old) => ({ ...old, categories: [...old.categories, { id: tempId, name }] }));
       try {
-        const { category } = await api.createCategory({ name });
+        const category = await api.createCategory({ name });
         updateHome((old) => ({
           ...old,
           categories: old.categories.map((c) => (c.id === tempId ? category : c)),
@@ -7881,7 +8076,7 @@ export function App() {
     if (!guestHome) return;
     const categoryMap = new Map<number, number>();
     for (const c of guestHome.categories) {
-      const { category } = await api.createCategory({ name: c.name });
+      const category = await api.createCategory({ name: c.name });
       categoryMap.set(c.id, category.id);
     }
     const mapCategory = (id: number | null) =>
