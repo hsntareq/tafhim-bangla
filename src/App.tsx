@@ -11,7 +11,7 @@ type ReactNode,
 } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SafeAreaTopScrim } from "./spaceShim";
-import { api, type ApiResponse } from "./api";
+import { api, RECITERS, RECITER_IDS, type ApiResponse, type AyahAudioData, type WordMeaningsData } from "./api";
 import {
   signInWithGoogle,
   signOutUser,
@@ -886,12 +886,16 @@ function ClickableArabic({
   tajweed,
   words,
   selected,
+  spoken,
   onWord,
 }: {
   text: string;
   tajweed: boolean;
   words?: WordMeaning[];
   selected?: number | null;
+  // শব্দে শব্দে তিলাওয়াতে এখন যে শব্দটা বাজছে তার ইনডেক্স — সোনালি
+  // হাইলাইট দিয়ে চিহ্নিত হয় (selected-এর মতোই দেখতে)। null হলে কিছু নয়।
+  spoken?: number | null;
   onWord: (index: number) => void;
 }) {
   const parts = tajweed ? parseTajweed(text) : [{ text, code: null }];
@@ -940,6 +944,7 @@ function ClickableArabic({
         }
         wordIndex += 1;
         const idx = wordIndex;
+        const isSpoken = spoken === idx;
         return (
           <span key={i}>
             <button
@@ -947,7 +952,7 @@ function ClickableArabic({
               aria-label={`শব্দ ${token.plain} — বাংলা অর্থ দেখুন`}
               onClick={() => onWord(idx)}
               className={`min-h-0 rounded-md px-0.5 align-baseline leading-[inherit] ${
-                selected === idx ? "bg-[var(--saved-bg)] shadow-[inset_0_0_0_1.5px_var(--gold-bright)]" : ""
+                selected === idx || isSpoken ? "bg-[var(--saved-bg)] shadow-[inset_0_0_0_1.5px_var(--gold-bright)]" : ""
               }`}
             >
               {inner}
@@ -1681,6 +1686,37 @@ function SettingsSheet({
               )}
             </button>
           ))}
+        </div>
+
+        <p className="mb-2 text-sm font-semibold text-[var(--dim)]">তিলাওয়াতের কারি</p>
+        <div className="mb-5">
+          <select
+            value={settings.reciter}
+            onChange={(e) => onChange({ reciter: Number(e.target.value) })}
+            aria-label="তিলাওয়াতের কারি বাছুন"
+            className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[16px] font-semibold text-[var(--text)] outline-none"
+          >
+            {RECITERS.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1.5 text-sm text-[var(--dim)]">
+            অডিও চালু থাকলে এখান থেকে বা প্লেয়ার থেকেও কারি বদলানো যাবে।
+          </p>
+          <label className="mt-3 flex items-center gap-3 text-[14px] font-semibold text-[var(--text)]">
+            <input
+              type="checkbox"
+              checked={settings.wordHighlight !== false}
+              onChange={(e) => onChange({ wordHighlight: e.target.checked })}
+              className="h-[18px] w-[18px] accent-[var(--accent)]"
+            />
+            শব্দে শব্দে বাজানোর সময় বাজছে শব্দটা হাইলাইট করুন
+          </label>
+          <p className="mt-1.5 text-sm text-[var(--dim)]">
+            বন্ধ করলে শব্দে শব্দে তিলাওয়াত শুধু শোনা যাবে, কোনো শব্দ হাইলাইট হবে না।
+          </p>
         </div>
 
         <p className="mb-2 text-sm font-semibold text-[var(--dim)]">আরবি লেখার আকার</p>
@@ -2875,7 +2911,7 @@ function GoToSheet({
                       data-goto-surah={x.number}
                       aria-pressed={selected}
                       onClick={() => pickSurah(x.number)}
-                      className={`flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left ${selected ? "bg-[var(--saved-bg)]" : ""}`}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left"
                     >
                       <StarBadge
                         label={bn(x.number)}
@@ -3085,6 +3121,13 @@ function Reader({
   onToggleSaveNote,
   onToggleMemorize,
   onNoteRead,
+  audioSurah,
+  audioCurrentAyah,
+  audioPlaying,
+  audioActive,
+  audioSpokenWord,
+  onPlayAyah,
+  onOpenAudio,
 }: {
   surah: SurahMeta;
   surahs: SurahMeta[];
@@ -3119,6 +3162,17 @@ function Reader({
   onToggleSaveNote: (note: NoteTarget, saved: boolean) => void;
   onToggleMemorize: (surah: number, ayah: number, present: boolean) => void;
   onNoteRead: (note: NoteTarget) => void;
+  // তিলাওয়াত (App-এর প্লেয়ার থেকে): এই সূরায় বাজছে কিনা
+  // (audioSurah), কোন আয়াত বাজছে, বাজছে কিনা, প্লেয়ার চালু আছে
+  // কিনা (অন্য সূরায় বাজলেও), শব্দে শব্দে মোডে কোন শব্দটা বাজছে,
+  // আর আয়াতের ‘শুনুন’ বোতাম ও নিচের মেনুর ‘শুনুন’ হ্যান্ডলার।
+  audioSurah: number | null;
+  audioCurrentAyah: number | null;
+  audioPlaying: boolean;
+  audioActive: boolean;
+  audioSpokenWord: { ayah: number; index: number } | null;
+  onPlayAyah: (surah: number, ayah: number) => void;
+  onOpenAudio: () => void;
 }) {
   const [showSettings, setShowSettings] = useState(false);
   const [showGoTo, setShowGoTo] = useState(false);
@@ -3582,6 +3636,13 @@ function Reader({
     [settings.arabicOnly, mushafGroups],
   );
 
+  // তিলাওয়াত চললে বাজছে আয়াতটা নিজে নিজে সামনে আসে (শুধু এই সূরায়)।
+  // আয়াত বদলালেই শুধু স্ক্রল হয় — নিজে স্ক্রল করলে কিছু বদলায় না।
+  useEffect(() => {
+    if (!audioPlaying || audioSurah !== surah.number || audioCurrentAyah == null) return;
+    scrollToAyah(audioCurrentAyah);
+  }, [audioPlaying, audioSurah, audioCurrentAyah, surah.number, scrollToAyah]);
+
   // ----- মুসহাফ স্লাইডিং: এক স্ক্রিনে এক পৃষ্ঠা -----
   // মোডে ঢুকলেই যেখানে থেমেছিলেন (বা যে আয়াত খুঁজে এসেছেন) সেই
   // আয়াতের পৃষ্ঠা খোলে; মোড ছাড়লে ভুলে যায়, ফিরলে চলতি জায়গা ধরে।
@@ -3870,7 +3931,7 @@ function Reader({
                   </span>
                 </span>
                 <span className="shrink-0 text-[var(--gold-bright)]" aria-hidden="true">
-                  <Icon d={I.chevronDown} size={16} />
+                  <Icon d={I.chevD} size={16} />
                 </span>
               </button>
               <div className="flex items-center gap-2.5 text-[11px] font-semibold leading-[14px] text-[var(--header-dim)]">
@@ -3968,7 +4029,7 @@ function Reader({
                     aria-selected={isCurrent}
                     data-current={isCurrent ? "true" : undefined}
                     onClick={() => { setShowSurahList(false); onOpenSurah(s.number); }}
-                    className={`flex w-full items-center gap-2.5 border-b border-[var(--border)] px-3 py-2 text-left ${isCurrent ? "bg-[var(--saved-bg)] font-bold" : ""}`}
+                    className={`flex w-full items-center gap-2.5 border-b border-[var(--border)] px-3 py-2 text-left ${isCurrent ? "font-bold" : ""}`}
                   >
                     <StarBadge label={bn(s.number)} size={36} tone={MEDALLION_TONES[s.number % MEDALLION_TONES.length]} />
                     <span className="min-w-0 flex-1 truncate text-[15px]">{s.bengaliName || s.englishName}</span>
@@ -4294,12 +4355,16 @@ function Reader({
                 const isSaved = savedAyah === ayah.number;
                 const isCurrent = currentAyah === ayah.number;
                 const tafsirOpen = settings.showAllTafsir;
+                // App-এর প্লেয়ারে এই আয়াতটাই বাজছে কিনা।
+                const isPlayingAyah = audioSurah === surah.number && audioCurrentAyah === ayah.number;
                 return (
                   <article
                     key={ayah.number}
                     id={`ayah-${ayah.number}`}
                     data-ayah={ayah.number}
-                    className="scroll-mt-16 border-b border-[var(--border)] px-2 py-3.5 last:border-b-0"
+                    className={`scroll-mt-16 border-b border-[var(--border)] px-2 py-3.5 last:border-b-0 ${
+                      isPlayingAyah ? "bg-[var(--saved-bg)]" : ""
+                    }`}
                     aria-label={`আয়াত ${bn(ayah.number)}`}
                   >
                     <div className="mb-1 flex items-center gap-1.5">
@@ -4318,6 +4383,11 @@ function Reader({
                       />
                       {ayah.sajda && (
                         <span className="text-[13px] font-semibold text-[var(--dim)]">সিজদাহ</span>
+                      )}
+                      {isPlayingAyah && (
+                        <span className="rounded-full bg-[var(--gold-bright)] px-2 py-0.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
+                          বাজছে
+                        </span>
                       )}
                       <span className="flex-1" />
                       <button
@@ -4360,6 +4430,25 @@ function Reader({
                           <path d={I.bookmark} />
                         </svg>
                       </button>
+                      {/* এই আয়াতটা শুধু শুনুন — বাজছে থাকলে থামান। */}
+                      <button
+                        type="button"
+                        aria-label={
+                          isPlayingAyah && audioPlaying
+                            ? `আয়াত ${bn(ayah.number)} বাজছে — থামান`
+                            : `আয়াত ${bn(ayah.number)} শুনুন`
+                        }
+                        aria-pressed={isPlayingAyah && audioPlaying}
+                        onClick={() => onPlayAyah(surah.number, ayah.number)}
+                        className={`flex min-h-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] leading-4 font-bold ${
+                          isPlayingAyah && audioPlaying
+                            ? "bg-[var(--accent)] text-[var(--on-accent)]"
+                            : "border border-[var(--border)] text-[var(--dim)]"
+                        }`}
+                      >
+                        <Icon d={isPlayingAyah && audioPlaying ? I.pause : I.play} size={13} />
+                        {isPlayingAyah && audioPlaying ? "থামান" : "শুনুন"}
+                      </button>
                     </div>
 
                     <p
@@ -4377,6 +4466,7 @@ function Reader({
                         tajweed={settings.tajweed && !!tajweedByAyah.get(ayah.number)}
                         words={wordsByAyah.get(ayah.number)}
                         selected={wordSel?.ayah === ayah.number ? wordSel.index : null}
+                        spoken={audioSpokenWord?.ayah === ayah.number ? audioSpokenWord.index : null}
                         onWord={(index) => setWordSel({ ayah: ayah.number, index })}
                       />{" "}
                       <span
@@ -4546,6 +4636,8 @@ function Reader({
         <BottomNav
           tab={navTab}
           onNavigate={onNavigateTab}
+          onOpenAudio={onOpenAudio}
+          audioActive={audioActive}
           tikaCount={navTikaCount}
           memorizeCount={navMemorizeCount}
           shown
@@ -4647,29 +4739,37 @@ function Reader({
 function BottomNav({
   tab,
   onNavigate,
+  onOpenAudio,
+  audioActive,
   tikaCount,
   memorizeCount,
   shown,
 }: {
   tab: Tab;
   onNavigate: (tab: Tab) => void;
+  // ‘শুনুন’ কোনো ট্যাব নয় — তিলাওয়াতের প্লেয়ার খোলে (চলতি সূরার
+  // জন্য; হোম থেকে খুললে সর্বশেষ পড়া সূরা, নইলে সূরা ১)।
+  onOpenAudio: () => void;
+  // প্লেয়ার খোলা বা তিলাওয়াত চলছে/থেমে আছে — বোতামটা তখন active দেখায়।
+  audioActive: boolean;
   tikaCount: number;
   memorizeCount: number;
   // নিচে স্ক্রল করলে মেনু স্লাইড করে লুকিয়ে যায়, উপরে ফিরলে আসে।
   shown: boolean;
 }) {
-  const items: Array<{ value: Tab; label: string; icon: string; badge?: number; hint?: string }> = [
+  const items: Array<{ value: Tab | "audio"; label: string; icon: string; badge?: number; hint?: string }> = [
     { value: "read", label: "পড়ুন", icon: I.book },
     { value: "tika", label: "টিকা", icon: I.bookmark, badge: tikaCount },
     { value: "memorize", label: "মুখস্ত", icon: I.grad, badge: memorizeCount },
+    { value: "audio", label: "শুনুন", icon: I.play },
     { value: "categories", label: "টপিকস", icon: I.layers },
     { value: "tajweed", label: "তাজভীদ", icon: I.sound, hint: "রঙের অর্থ ও মাখরাজ" },
     { value: "offline", label: "অফলাইন", icon: I.download, hint: "সূরা ডাউনলোড" },
   ];
   // জায়গার চেয়ে আইটেম বেশি হলে অতিরিক্তগুলো ‘আরও’ মেনুতে উঠে যায়:
   // বারের আসল প্রস্থ মেপে ঠিক হয় কয়টা আইটেম আরামে ধরে (আইটেম প্রতি
-  // ~৭৬px)। ফোনে তাই টপিকস পর্যন্ত দেখা যায়, তাজভীদ আর অফলাইন
-  // ‘আরও’-এর ভেতরে; বড় স্ক্রিনে সবগুলোই এক সারিতে।
+  // ~৭৬px)। ফোনে তাই পড়ুন/টিকা/মুখস্ত/শুনুন দেখা যায়, টপিকস,
+  // তাজভীদ আর অফলাইন ‘আরও’-এর ভেতরে; বড় স্ক্রিনে সবগুলোই এক সারিতে।
   const barRef = useRef<HTMLDivElement | null>(null);
   const [barWidth, setBarWidth] = useState(() =>
     typeof window === "undefined" ? 390 : Math.min(window.innerWidth, 768),
@@ -4695,8 +4795,12 @@ function BottomNav({
     if (!shown) setMoreOpen(false);
   }, [shown]);
 
-  const go = (next: Tab) => {
+  const go = (next: Tab | "audio") => {
     setMoreOpen(false);
+    if (next === "audio") {
+      onOpenAudio();
+      return;
+    }
     onNavigate(next);
   };
 
@@ -4766,17 +4870,19 @@ function BottomNav({
             gridTemplateColumns: `repeat(${visible.length + (hidden.length > 0 ? 1 : 0)}, minmax(0, 1fr))`,
           }}
         >
-          {visible.map((item) => (
+          {visible.map((item) => {
+            const active = item.value === "audio" ? audioActive : tab === item.value;
+            return (
             <button
               key={item.value}
               type="button"
-              aria-current={tab === item.value ? "page" : undefined}
+              aria-current={item.value !== "audio" && tab === item.value ? "page" : undefined}
               onClick={() => go(item.value)}
               className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap rounded-2xl px-0.5 py-1.5 text-[12px] font-bold sm:px-2 sm:text-[13px] ${
-                tab === item.value ? "bg-[var(--tafsir-bg)] text-[var(--accent)]" : "text-[var(--dim)]"
+                active ? "bg-[var(--tafsir-bg)] text-[var(--accent)]" : "text-[var(--dim)]"
               }`}
             >
-              <Icon d={item.icon} size={21} />
+              <Icon d={item.value === "audio" && audioActive ? I.pause : item.icon} size={21} />
               {item.label}
               {item.badge !== undefined && item.badge > 0 && (
                 <span className="absolute right-1/2 top-0.5 translate-x-6 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
@@ -4784,7 +4890,8 @@ function BottomNav({
                 </span>
               )}
             </button>
-          ))}
+            );
+          })}
           {hidden.length > 0 && (
             <button
               type="button"
@@ -7140,6 +7247,46 @@ function HomeView({
     );
   });
 
+  // শেষ-পড়া ক্রম: সবচেয়ে শেষে পড়া সূরা সবার উপরে, তারপর আগের
+  // পড়াগুলো শেষ-পড়ার ক্রমে, শেষে না-পড়াগুলো সিরিয়াল ক্রমে।
+  // সময়টা progress.updatedAt থেকে (server: সংখ্যা epoch ms, local:
+  // ISO স্ট্রিং — দুটোই বোঝা হয়)। টীকা পড়ে ফিরলেও lastNote-এর
+  // updatedAt সেই সূরাকে উপরে তোলে। ফিল্টার আর সার্চেও একই ক্রম।
+  const lastReadAt = useMemo(() => {
+    const map = new Map<number, number>();
+    const toMs = (v: unknown) => (typeof v === "number" ? v : Date.parse(String(v)) || 0);
+    for (const p of home.progress) {
+      const t = toMs(p.updatedAt);
+      if (t > 0) map.set(p.surah, Math.max(map.get(p.surah) ?? 0, t));
+    }
+    const ln = home.lastNote;
+    if (ln) {
+      const t = toMs(ln.updatedAt);
+      if (t > 0) map.set(ln.surah, Math.max(map.get(ln.surah) ?? 0, t));
+    }
+    return map;
+  }, [home.progress, home.lastNote]);
+
+  const ordered = [...filtered].sort((a, b) => {
+    const ta = lastReadAt.get(a.number) ?? 0;
+    const tb = lastReadAt.get(b.number) ?? 0;
+    if (ta > 0 && tb > 0) return tb - ta;
+    if (ta > 0) return -1;
+    if (tb > 0) return 1;
+    return a.number - b.number;
+  });
+
+  // সবচেয়ে শেষে পড়া সূরা — ডানদিকে শুধু ট্যাগ আইকন দিয়ে চিহ্নিত;
+  // কারেন্ট আইটেমে কোনো ব্যাকগ্রাউন্ড হাইলাইট নেই।
+  let mostRecentSurah = 0;
+  let mostRecentT = 0;
+  for (const [surah, t] of lastReadAt) {
+    if (t > mostRecentT) {
+      mostRecentT = t;
+      mostRecentSurah = surah;
+    }
+  }
+
   return (
     <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
@@ -7329,7 +7476,7 @@ function HomeView({
         {/* হোমে সরাসরি পুরো সূরার তালিকা */}
         <section aria-label="সূরার তালিকা">
           <div className="mt-1 space-y-2">
-            {filtered.map((s) => {
+            {ordered.map((s) => {
               const p = progressBySurah.get(s.number);
               const state = stateOf(s);
               const row = (
@@ -7386,6 +7533,15 @@ function HomeView({
                     <span className="font-arabic shrink-0 whitespace-nowrap text-[22px] text-[var(--accent)]" dir="rtl" lang="ar">
                       {s.arabicName}
                     </span>
+                    {mostRecentSurah === s.number && (
+                      <span
+                        className="shrink-0 text-[var(--gold)]"
+                        title="সর্বশেষ পড়া সূরা"
+                        aria-label="সর্বশেষ পড়া সূরা"
+                      >
+                        <Icon d={I.tag} size={18} />
+                      </span>
+                    )}
                   </button>
                 </div>
               );
@@ -7393,7 +7549,7 @@ function HomeView({
               // in the saved-history (continue reading) section above.
               return <div key={s.number}>{row}</div>;
             })}
-            {filtered.length === 0 && (
+            {ordered.length === 0 && (
               <p className="py-10 text-center text-[var(--dim)]">
                 কোনো সূরা মিলল না — নাম বা নম্বর বদলে দেখুন।
               </p>
@@ -7419,6 +7575,8 @@ const DEFAULT_SETTINGS: Settings = {
   topBarLabels: true,
   bengaliFont: "hind",
   arabicFont: "amiri",
+  reciter: 7,
+  wordHighlight: true,
 };
 
 // সেভ করা সেটিংসের ওপর ডিফল্ট বসানো; পুরোনো ‘মিনিমাল অটো’ পছন্দ
@@ -7428,6 +7586,8 @@ function mergeSettings(saved: Partial<Settings> | null | undefined): Settings {
   const merged: Settings = { ...DEFAULT_SETTINGS, ...(saved ?? {}) };
   if (merged.theme === "minimal-system") merged.theme = "minimal-color";
   if (!isHexColor(merged.minimalColor)) merged.minimalColor = DEFAULT_MINIMAL_COLOR;
+  if (!RECITER_IDS.has(merged.reciter)) merged.reciter = 7;
+  if (typeof merged.wordHighlight !== "boolean") merged.wordHighlight = true;
   return merged;
 }
 
@@ -7472,6 +7632,364 @@ function normalizeHome(data: Home): Home {
       .map((i) => ({ ...i, ayahEnd: i.ayahEnd ?? i.ayah })),
     settings: mergeSettings(data.settings),
   };
+}
+
+// ---------- তিলাওয়াত (অডিও) ----------
+// AudioState lives in App() so playback keeps going across navigation
+// (home tabs and the reader share one player). The audio element itself
+// is rendered at the App root; the driver effect there sets its src and
+// plays it whenever the current ayah/word changes.
+// - playMode "ayah": one MP3 per ayah (Quran.com recitation audio).
+// - playMode "word": each word's own wbw MP3, one after another;
+//   the word being spoken is highlighted in the reader (see
+//   ClickableArabic `spoken`), unless settings.wordHighlight is off.
+// - repeatCount 0 = অনবরত (infinite).
+type AudioPlayMode = "ayah" | "word";
+type AudioRepeatMode = "none" | "ayah" | "set";
+type AudioRepeatCount = 0 | 1 | 2 | 3 | 5 | 10;
+interface AudioState {
+  surah: number;
+  from: number;
+  to: number;
+  playMode: AudioPlayMode;
+  repeatMode: AudioRepeatMode;
+  repeatCount: AudioRepeatCount;
+  currentAyah: number | null;
+  currentWord: number | null;
+  status: "idle" | "playing" | "paused" | "error";
+  error: string | null;
+  panelOpen: boolean;
+}
+
+// Mini player bar, fixed just above the bottom nav (it drops to the very
+// bottom when the nav hides on scroll). All text uses theme variables so
+// it stays readable in dark mode.
+function AudioPlayerBar({
+  audio,
+  surahName,
+  navShown,
+  onToggle,
+  onExpand,
+  onClose,
+}: {
+  audio: AudioState;
+  surahName: string;
+  navShown: boolean;
+  onToggle: () => void;
+  onExpand: () => void;
+  onClose: () => void;
+}) {
+  if (audio.status === "idle" || audio.currentAyah == null) return null;
+  const isPlaying = audio.status === "playing";
+  return (
+    <div
+      className="fixed inset-x-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
+      style={{
+        bottom: navShown
+          ? "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))"
+          : "var(--twsa-safe-area-inset-bottom, 0px)",
+      }}
+      role="region"
+      aria-label="তিলাওয়াতের প্লেয়ার"
+    >
+      <div className="mx-auto flex max-w-3xl items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={isPlaying ? "তিলাওয়াত থামান" : "তিলাওয়াত চালান"}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+        >
+          <Icon d={isPlaying ? I.pause : I.play} size={18} />
+        </button>
+        <button type="button" onClick={onExpand} className="min-w-0 grow text-left" aria-label="প্লেয়ার বড় করুন">
+          <p className="truncate text-[14px] font-bold leading-5 text-[var(--text)]">
+            {surahName} · আয়াত {bn(audio.currentAyah)}
+            {audio.playMode === "word" && audio.currentWord != null
+              ? ` · শব্দ ${bn(audio.currentWord + 1)}`
+              : ""}
+          </p>
+          <p className="truncate text-[12px] leading-4 text-[var(--dim)]">
+            {audio.from === audio.to
+              ? `শুধু আয়াত ${bn(audio.from)}`
+              : `আয়াত ${bn(audio.from)}–${bn(audio.to)}`}
+            {audio.repeatMode !== "none"
+              ? ` · ${audio.repeatMode === "ayah" ? "প্রতি আয়াত" : "পুরো সেট"} × ${audio.repeatCount === 0 ? "∞" : bn(audio.repeatCount)}`
+              : ""}
+            {audio.status === "error" ? " · অডিও চালানো যায়নি" : ""}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="প্লেয়ার বন্ধ করুন"
+          className="shrink-0 rounded-full p-2 text-[var(--dim)]"
+        >
+          <Icon d={I.x} size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// Full player sheet: range pickers, repeat, reciter, play mode
+// (আয়াত ধরে / শব্দে শব্দে) and the word-highlight toggle. All text
+// uses theme variables — never hard-coded dark text on dark background.
+function AudioPlayerPanel({
+  open,
+  audio,
+  surahName,
+  totalAyahs,
+  reciter,
+  wordHighlight,
+  onClose,
+  onToggle,
+  onRange,
+  onPlayMode,
+  onRepeatMode,
+  onRepeatCount,
+  onReciter,
+  onWordHighlight,
+  onRetry,
+}: {
+  open: boolean;
+  audio: AudioState;
+  surahName: string;
+  totalAyahs: number;
+  reciter: number;
+  wordHighlight: boolean;
+  onClose: () => void;
+  onToggle: () => void;
+  onRange: (from: number, to: number) => void;
+  onPlayMode: (mode: AudioPlayMode) => void;
+  onRepeatMode: (mode: AudioRepeatMode) => void;
+  onRepeatCount: (count: AudioRepeatCount) => void;
+  onReciter: (id: number) => void;
+  onWordHighlight: (on: boolean) => void;
+  onRetry: () => void;
+}) {
+  if (!open) return null;
+  const isPlaying = audio.status === "playing";
+  const fromOptions = Array.from({ length: totalAyahs }, (_, i) => i + 1);
+  const toOptions = Array.from({ length: totalAyahs - audio.from + 1 }, (_, i) => audio.from + i);
+  const repeatModes: Array<{ value: AudioRepeatMode; label: string }> = [
+    { value: "none", label: "বন্ধ" },
+    { value: "ayah", label: "প্রতি আয়াত" },
+    { value: "set", label: "পুরো সেট" },
+  ];
+  const repeatCounts: Array<{ value: AudioRepeatCount; label: string }> = [
+    { value: 1, label: "১" },
+    { value: 2, label: "২" },
+    { value: 3, label: "৩" },
+    { value: 5, label: "৫" },
+    { value: 10, label: "১০" },
+    { value: 0, label: "∞" },
+  ];
+  const chip = (on: boolean) =>
+    `rounded-full border px-3 py-1.5 text-[13px] font-bold ${
+      on
+        ? "border-[var(--accent)] bg-[var(--tafsir-bg)] text-[var(--accent)]"
+        : "border-[var(--border)] text-[var(--text)]"
+    }`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="তিলাওয়াতের প্লেয়ার">
+      <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
+      <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+        <div className="star-pattern shrink-0 bg-[var(--header)] px-5 py-3.5 text-[var(--on-header)]">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-bold leading-5">
+                সূরা <span className="text-[var(--gold-bright)]">{bn(audio.surah)}</span> · {surahName}
+              </p>
+              <p className="text-[13px] leading-5 text-[var(--header-dim)]">
+                {audio.currentAyah != null
+                  ? `আয়াত ${bn(audio.currentAyah)} · ${audio.from === audio.to ? `শুধু আয়াত ${bn(audio.from)}` : `আয়াত ${bn(audio.from)}–${bn(audio.to)}`}`
+                  : `আয়াত ${bn(audio.from)}–${bn(audio.to)}`}
+              </p>
+            </div>
+            <button type="button" aria-label="বন্ধ করুন" onClick={onClose} className="shrink-0 rounded-full p-2">
+              <Icon d={I.x} />
+            </button>
+          </div>
+        </div>
+        <div className="grow overflow-y-auto px-5 py-4">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-label={isPlaying ? "তিলাওয়াত থামান" : "তিলাওয়াত চালান"}
+              className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)]"
+            >
+              <Icon d={isPlaying ? I.pause : I.play} size={24} />
+            </button>
+            <div className="min-w-0">
+              <p className="text-[15px] font-bold leading-5 text-[var(--text)]">
+                {audio.status === "error"
+                  ? "অডিও চালানো যায়নি"
+                  : isPlaying
+                    ? audio.playMode === "word" && audio.currentWord != null
+                      ? `বাজছে — আয়াত ${bn(audio.currentAyah ?? audio.from)}, শব্দ ${bn(audio.currentWord + 1)}`
+                      : `বাজছে — আয়াত ${bn(audio.currentAyah ?? audio.from)}`
+                    : audio.currentAyah != null
+                      ? `থেমে আছে — আয়াত ${bn(audio.currentAyah)}`
+                      : "শুনতে চালান চাপুন"}
+              </p>
+              <p className="text-[13px] leading-5 text-[var(--dim)]">
+                {RECITERS.find((r) => r.id === reciter)?.name ?? ""}
+              </p>
+            </div>
+          </div>
+
+          {audio.status === "error" && (
+            <div className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-2)] px-4 py-3">
+              <p className="text-[14px] font-semibold leading-6 text-[var(--text)]">
+                {audio.error ?? "অডিও আনা যায়নি — ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।"}
+              </p>
+              <button
+                type="button"
+                onClick={onRetry}
+                className="mt-2 rounded-full bg-[var(--accent)] px-4 py-2 text-[13px] font-bold text-[var(--on-accent)]"
+              >
+                আবার চেষ্টা করুন
+              </button>
+            </div>
+          )}
+
+          <div className="mt-5">
+            <p className="mb-2 text-[13px] font-bold text-[var(--dim)]">কীভাবে বাজবে</p>
+            <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="তিলাওয়াতের ধরন">
+              {(
+                [
+                  { value: "ayah", label: "আয়াত ধরে" },
+                  { value: "word", label: "শব্দে শব্দে" },
+                ] as Array<{ value: AudioPlayMode; label: string }>
+              ).map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  aria-pressed={audio.playMode === o.value}
+                  onClick={() => onPlayMode(o.value)}
+                  className={`rounded-xl border px-3 py-2.5 text-[14px] font-bold ${
+                    audio.playMode === o.value
+                      ? "border-[var(--accent)] bg-[var(--tafsir-bg)] text-[var(--accent)]"
+                      : "border-[var(--border)] text-[var(--text)]"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {audio.playMode === "word" && (
+              <>
+                <p className="mt-2 text-[12px] leading-5 text-[var(--dim)]">
+                  প্রতিটি শব্দের অডিও একে একে বাজবে; আয়াত শেষ হলে রেঞ্জের পরের আয়াতে যাবে।
+                </p>
+                <label className="mt-2 flex items-center gap-3 text-[14px] font-semibold text-[var(--text)]">
+                  <input
+                    type="checkbox"
+                    checked={wordHighlight}
+                    onChange={(e) => onWordHighlight(e.target.checked)}
+                    className="h-[18px] w-[18px] accent-[var(--accent)]"
+                  />
+                  বাজছে শব্দটা হাইলাইট করুন
+                </label>
+              </>
+            )}
+          </div>
+
+          <div className="mt-5">
+            <p className="mb-2 text-[13px] font-bold text-[var(--dim)]">আয়াতের রেঞ্জ</p>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-[var(--dim)]">থেকে</span>
+                <select
+                  value={audio.from}
+                  onChange={(e) => onRange(Number(e.target.value), Math.max(Number(e.target.value), audio.to))}
+                  aria-label="শুরুর আয়াত"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[15px] font-semibold text-[var(--text)] outline-none"
+                >
+                  {fromOptions.map((n) => (
+                    <option key={n} value={n}>
+                      আয়াত {bn(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[12px] font-bold text-[var(--dim)]">পর্যন্ত</span>
+                <select
+                  value={audio.to}
+                  onChange={(e) => onRange(audio.from, Number(e.target.value))}
+                  aria-label="শেষ আয়াত"
+                  className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[15px] font-semibold text-[var(--text)] outline-none"
+                >
+                  {toOptions.map((n) => (
+                    <option key={n} value={n}>
+                      আয়াত {bn(n)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <button
+              type="button"
+              onClick={() => onRange(1, totalAyahs)}
+              className="mt-2 rounded-full border border-[var(--border)] px-3 py-1.5 text-[13px] font-bold text-[var(--text)]"
+            >
+              পুরো সূরা
+            </button>
+          </div>
+
+          <div className="mt-5">
+            <p className="mb-2 text-[13px] font-bold text-[var(--dim)]">পুনরাবৃত্তি (repeat)</p>
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="পুনরাবৃত্তির ধরন">
+              {repeatModes.map((m) => (
+                <button
+                  key={m.value}
+                  type="button"
+                  aria-pressed={audio.repeatMode === m.value}
+                  onClick={() => onRepeatMode(m.value)}
+                  className={chip(audio.repeatMode === m.value)}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {audio.repeatMode !== "none" && (
+              <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label="কতবার পুনরাবৃত্তি">
+                {repeatCounts.map((c) => (
+                  <button
+                    key={c.value}
+                    type="button"
+                    aria-pressed={audio.repeatCount === c.value}
+                    onClick={() => onRepeatCount(c.value)}
+                    className={chip(audio.repeatCount === c.value)}
+                  >
+                    {c.label === "∞" ? "অনবরত" : `${c.label} বার`}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-5 pb-safe">
+            <p className="mb-2 text-[13px] font-bold text-[var(--dim)]">তিলাওয়াতের কারি</p>
+            <select
+              value={reciter}
+              onChange={(e) => onReciter(Number(e.target.value))}
+              aria-label="তিলাওয়াতের কারি"
+              className="w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[16px] font-semibold text-[var(--text)] outline-none"
+            >
+              {RECITERS.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export function App() {
@@ -7640,6 +8158,353 @@ export function App() {
     },
     [home, localSettings, saveSettingsMutation],
   );
+
+  // ---------- তিলাওয়াত (অডিও) ----------
+  const [audio, setAudio] = useState<AudioState>({
+    surah: 1,
+    from: 1,
+    to: 1,
+    playMode: "ayah",
+    repeatMode: "none",
+    repeatCount: 1,
+    currentAyah: null,
+    currentWord: null,
+    status: "idle",
+    error: null,
+    panelOpen: false,
+  });
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const audioStateRef = useRef(audio);
+  useEffect(() => {
+    audioStateRef.current = audio;
+  }, [audio]);
+  const audioRepeatDoneRef = useRef(0);
+  const audioSrcRef = useRef<string | null>(null);
+  const audioPlayTokenRef = useRef(0);
+  const wordListRef = useRef<WordMeaningsData["ayahs"] | null>(null);
+
+  const surahAyahCount = (surah: number) =>
+    home?.surahs.find((s) => s.number === surah)?.ayahCount ?? 7;
+  const audioSurahName =
+    home?.surahs.find((s) => s.number === audio.surah)?.bengaliName ?? `সূরা ${bn(audio.surah)}`;
+
+  // Per-ayah MP3 URLs for the current surah + reciter.
+  const ayahAudioQuery = useQuery({
+    queryKey: ["ayah-audio", audio.surah, settings.reciter],
+    enabled: audio.status !== "idle" && audio.playMode === "ayah",
+    queryFn: async () => {
+      try {
+        const data = await api.getAyahAudio({ surah: audio.surah, reciter: settings.reciter });
+        cacheSet(`audio:${audio.surah}:${settings.reciter}`, data);
+        return data;
+      } catch (e) {
+        const cached = cacheGet<AyahAudioData>(`audio:${audio.surah}:${settings.reciter}`);
+        if (cached) return cached;
+        throw e;
+      }
+    },
+    staleTime: Infinity,
+    retry: 1,
+  });
+  // Word-by-word audio: the same query the reader uses (same key, so the
+  // two share one fetch). Each word carries its own wbw MP3 URL.
+  const wordAudioQuery = useQuery({
+    queryKey: ["word-meanings", audio.surah],
+    enabled: audio.status !== "idle" && audio.playMode === "word",
+    queryFn: async () => {
+      try {
+        const data = await api.getWordMeanings({ surah: audio.surah });
+        cacheSet(`words:${audio.surah}`, data);
+        return data;
+      } catch (e) {
+        const cached = cacheGet<WordMeaningsData>(`words:${audio.surah}`);
+        if (cached) return cached;
+        throw e;
+      }
+    },
+    staleTime: Infinity,
+    retry: 1,
+  });
+  useEffect(() => {
+    wordListRef.current = wordAudioQuery.data?.ayahs ?? null;
+  }, [wordAudioQuery.data]);
+
+  // First word of an ayah that has its own audio (from `fromIdx` on).
+  // -1 when the words haven't loaded yet or none has audio.
+  const firstWordWithAudio = (ayah: number, fromIdx = 0): number => {
+    const list = wordListRef.current?.find((a) => a.number === ayah)?.words ?? [];
+    for (let i = fromIdx; i < list.length; i++) if (list[i]?.audio) return i;
+    return -1;
+  };
+
+  // One audio clip ends — move on: next word (word mode), same ayah
+  // again (repeat প্রতি আয়াত), next ayah in the range, whole set again
+  // (repeat পুরো সেট), or stop. Reads everything from refs so the
+  // element's `ended` listener (registered once) never goes stale.
+  const advanceAudioRef = useRef<() => void>(() => {});
+  const advanceAudio = () => {
+    const s = audioStateRef.current;
+    if (s.status !== "playing" || s.currentAyah == null) return;
+    // শব্দে শব্দে মোড: একই আয়াতের পরের শব্দ (অডিও আছে এমন)।
+    if (s.playMode === "word" && s.currentWord != null) {
+      const next = firstWordWithAudio(s.currentAyah, s.currentWord + 1);
+      if (next >= 0) {
+        setAudio((prev) => ({ ...prev, currentWord: next }));
+        return;
+      }
+    }
+    // একই আয়াত আবার (repeat প্রতি আয়াত)।
+    if (s.repeatMode === "ayah") {
+      audioRepeatDoneRef.current += 1;
+      if (s.repeatCount === 0 || audioRepeatDoneRef.current < s.repeatCount) {
+        const w = s.playMode === "word" ? Math.max(0, firstWordWithAudio(s.currentAyah, 0)) : null;
+        setAudio((prev) => ({ ...prev, currentWord: w }));
+        return;
+      }
+      audioRepeatDoneRef.current = 0;
+    }
+    // রেঞ্জের পরের আয়াত।
+    if (s.currentAyah < s.to) {
+      const nextAyah = s.currentAyah + 1;
+      const w = s.playMode === "word" ? Math.max(0, firstWordWithAudio(nextAyah, 0)) : null;
+      setAudio((prev) => ({ ...prev, currentAyah: nextAyah, currentWord: w }));
+      return;
+    }
+    // রেঞ্জ শেষ — পুরো সেট আবার (repeat পুরো সেট)।
+    if (s.repeatMode === "set") {
+      audioRepeatDoneRef.current += 1;
+      if (s.repeatCount === 0 || audioRepeatDoneRef.current < s.repeatCount) {
+        const w = s.playMode === "word" ? Math.max(0, firstWordWithAudio(s.from, 0)) : null;
+        setAudio((prev) => ({ ...prev, currentAyah: prev.from, currentWord: w }));
+        return;
+      }
+    }
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({ ...prev, status: "paused" }));
+  };
+  useEffect(() => {
+    advanceAudioRef.current = advanceAudio;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+
+  useEffect(() => {
+    const el = audioElRef.current;
+    if (!el) return;
+    const onEnded = () => advanceAudioRef.current();
+    const onError = () => {
+      const s = audioStateRef.current;
+      if (s.status !== "playing") return;
+      setAudio((prev) => ({
+        ...prev,
+        status: "error",
+        error: "অডিও ফাইলটি চালানো যায়নি — আবার চেষ্টা করুন।",
+      }));
+    };
+    el.addEventListener("ended", onEnded);
+    el.addEventListener("error", onError);
+    return () => {
+      el.removeEventListener("ended", onEnded);
+      el.removeEventListener("error", onError);
+    };
+  }, []);
+
+  // The URL the element should be playing right now (null while loading).
+  const currentAudioUrl = useMemo(() => {
+    if (audio.status === "idle" || audio.currentAyah == null) return null;
+    if (audio.playMode === "word") {
+      if (audio.currentWord == null) return null;
+      return (
+        wordAudioQuery.data?.ayahs.find((a) => a.number === audio.currentAyah)?.words[audio.currentWord]?.audio || null
+      );
+    }
+    return ayahAudioQuery.data?.ayahs.find((a) => a.number === audio.currentAyah)?.audio || null;
+  }, [audio.status, audio.playMode, audio.currentAyah, audio.currentWord, ayahAudioQuery.data, wordAudioQuery.data]);
+
+  // Driver: whenever the URL changes (or playback resumes), point the
+  // element at it and play. While the URL is still loading, the element
+  // keeps whatever it had — it never goes silent by mistake.
+  useEffect(() => {
+    const el = audioElRef.current;
+    if (!el) return;
+    if (audio.status !== "playing") {
+      el.pause();
+      return;
+    }
+    if (!currentAudioUrl) return;
+    if (audioSrcRef.current !== currentAudioUrl) {
+      audioSrcRef.current = currentAudioUrl;
+      el.src = currentAudioUrl;
+      el.currentTime = 0;
+    }
+    const token = ++audioPlayTokenRef.current;
+    el.play().catch(() => {
+      if (token !== audioPlayTokenRef.current) return;
+      setAudio((s) => ({
+        ...s,
+        status: "error",
+        error: "অডিও চালানো যায়নি — ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।",
+      }));
+    });
+  }, [audio.status, currentAudioUrl]);
+
+  // Fetch failures become an honest error with retry, never silent.
+  useEffect(() => {
+    if (audio.status === "playing" && (ayahAudioQuery.isError || wordAudioQuery.isError)) {
+      setAudio((s) =>
+        s.status === "playing"
+          ? { ...s, status: "error", error: "অডিও তালিকা আনা যায়নি — ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন।" }
+          : s,
+      );
+    }
+  }, [ayahAudioQuery.isError, wordAudioQuery.isError, audio.status]);
+
+  // Words without audio are skipped as soon as the word list arrives.
+  useEffect(() => {
+    const s = audioStateRef.current;
+    if (s.playMode !== "word" || s.status !== "playing" || s.currentAyah == null || s.currentWord == null) return;
+    const list = wordAudioQuery.data?.ayahs.find((a) => a.number === s.currentAyah)?.words ?? [];
+    if (list.length > 0 && !list[s.currentWord]?.audio) {
+      const next = firstWordWithAudio(s.currentAyah, s.currentWord + 1);
+      if (next >= 0) setAudio((prev) => ({ ...prev, currentWord: next }));
+      else advanceAudioRef.current();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wordAudioQuery.data]);
+
+  // BottomNav ‘শুনুন’ (or the reader's): open the player for a surah,
+  // paused at the start — no autoplay (iOS needs a gesture to play).
+  // Same surah while active just opens the panel, state untouched.
+  const openAudioForSurah = (surah: number) => {
+    const s = audioStateRef.current;
+    const total = surahAyahCount(surah);
+    if (s.surah === surah && s.status !== "idle") {
+      setAudio((prev) => ({ ...prev, panelOpen: true }));
+      return;
+    }
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({
+      ...prev,
+      surah,
+      from: 1,
+      to: total,
+      currentAyah: 1,
+      currentWord:
+        prev.playMode === "word" ? (prev.surah === surah ? Math.max(0, firstWordWithAudio(1, 0)) : 0) : null,
+      status: "paused",
+      error: null,
+      panelOpen: true,
+    }));
+  };
+
+  // An ayah's ‘শুনুন’ button: play just that ayah (range becomes
+  // [ayah, ayah]). Tapping the ayah that is already playing pauses it.
+  const playAyah = (surah: number, ayah: number) => {
+    const s = audioStateRef.current;
+    if (s.surah === surah && s.currentAyah === ayah && s.status === "playing") {
+      setAudio((prev) => ({ ...prev, status: "paused" }));
+      return;
+    }
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({
+      ...prev,
+      surah,
+      from: ayah,
+      to: ayah,
+      currentAyah: ayah,
+      currentWord:
+        prev.playMode === "word" ? (prev.surah === surah ? Math.max(0, firstWordWithAudio(ayah, 0)) : 0) : null,
+      status: "playing",
+      error: null,
+    }));
+  };
+
+  const toggleAudioPlay = () => {
+    const s = audioStateRef.current;
+    if (s.status === "playing") {
+      setAudio((prev) => ({ ...prev, status: "paused" }));
+      return;
+    }
+    if (s.status === "paused") {
+      setAudio((prev) => ({ ...prev, status: "playing" }));
+      return;
+    }
+    if (s.status === "error") {
+      if (s.playMode === "word") void wordAudioQuery.refetch();
+      else void ayahAudioQuery.refetch();
+      setAudio((prev) => ({ ...prev, status: "playing", error: null }));
+    }
+  };
+
+  const setAudioRange = (from: number, to: number) => {
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({
+      ...prev,
+      from,
+      to,
+      currentAyah: from,
+      currentWord: prev.playMode === "word" ? Math.max(0, firstWordWithAudio(from, 0)) : null,
+    }));
+  };
+
+  const setAudioPlayMode = (mode: AudioPlayMode) => {
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({
+      ...prev,
+      playMode: mode,
+      currentWord: mode === "word" ? Math.max(0, firstWordWithAudio(prev.currentAyah ?? prev.from, 0)) : null,
+    }));
+  };
+
+  const setAudioRepeatMode = (mode: AudioRepeatMode) => {
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({ ...prev, repeatMode: mode }));
+  };
+
+  const setAudioRepeatCount = (count: AudioRepeatCount) => {
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({ ...prev, repeatCount: count }));
+  };
+
+  const stopAudio = () => {
+    const el = audioElRef.current;
+    if (el) {
+      el.pause();
+      el.removeAttribute("src");
+      el.load();
+    }
+    audioSrcRef.current = null;
+    audioRepeatDoneRef.current = 0;
+    setAudio((prev) => ({
+      ...prev,
+      status: "idle",
+      currentAyah: null,
+      currentWord: null,
+      error: null,
+      panelOpen: false,
+    }));
+  };
+
+  const retryAudio = () => {
+    const s = audioStateRef.current;
+    if (s.playMode === "word") void wordAudioQuery.refetch();
+    else void ayahAudioQuery.refetch();
+    setAudio((prev) => ({ ...prev, status: "playing", error: null }));
+  };
+
+  // Browser back closes the player panel like any other sheet.
+  useSheetHistory("audio", audio.panelOpen, () => setAudio((s) => ({ ...s, panelOpen: false })));
+
+  // The word the reader highlights while word-by-word play runs: only
+  // when the highlight setting is on, and only while playing/paused on
+  // a word (never while idle or in error).
+  const audioSpokenWord =
+    audio.playMode === "word" &&
+    settings.wordHighlight !== false &&
+    audio.currentAyah != null &&
+    audio.currentWord != null &&
+    (audio.status === "playing" || audio.status === "paused")
+      ? { ayah: audio.currentAyah, index: audio.currentWord }
+      : null;
 
   const onPlaceSaved = useCallback(
     (
@@ -8269,6 +9134,13 @@ export function App() {
         onToggleSaveNote={toggleSaveNote}
         onToggleMemorize={toggleMemorize}
         onNoteRead={markNoteRead}
+        audioSurah={audio.surah}
+        audioCurrentAyah={audio.surah === meta.number ? audio.currentAyah : null}
+        audioPlaying={audio.status === "playing"}
+        audioActive={audio.status !== "idle"}
+        audioSpokenWord={audio.surah === meta.number ? audioSpokenWord : null}
+        onPlayAyah={playAyah}
+        onOpenAudio={() => openAudioForSurah(meta.number)}
       />
     ) : null;
   } else if (home) {
@@ -8350,6 +9222,8 @@ export function App() {
         <BottomNav
           tab={tab}
           onNavigate={navigate}
+          onOpenAudio={() => openAudioForSurah(merged.progress[0]?.surah ?? 1)}
+          audioActive={audio.status !== "idle"}
           tikaCount={home.savedNotes.length}
           memorizeCount={home.memorize.length}
           shown={barsVisible}
@@ -8361,6 +9235,34 @@ export function App() {
   return (
     <div ref={appRootRef} className={themeClass} style={themeStyle}>
       {body}
+      {/* তিলাওয়াতের অডিও এলিমেন্ট — একটাই, App-এর রুটে; ড্রাইভার
+          effect (উপরে) এর src বদলায় আর চালায়। */}
+      <audio ref={audioElRef} preload="none" aria-hidden="true" />
+      <AudioPlayerBar
+        audio={audio}
+        surahName={audioSurahName}
+        navShown={openTarget ? true : barsVisible}
+        onToggle={toggleAudioPlay}
+        onExpand={() => setAudio((s) => ({ ...s, panelOpen: true }))}
+        onClose={stopAudio}
+      />
+      <AudioPlayerPanel
+        open={audio.panelOpen}
+        audio={audio}
+        surahName={audioSurahName}
+        totalAyahs={surahAyahCount(audio.surah)}
+        reciter={settings.reciter}
+        wordHighlight={settings.wordHighlight !== false}
+        onClose={() => setAudio((s) => ({ ...s, panelOpen: false }))}
+        onToggle={toggleAudioPlay}
+        onRange={setAudioRange}
+        onPlayMode={setAudioPlayMode}
+        onRepeatMode={setAudioRepeatMode}
+        onRepeatCount={setAudioRepeatCount}
+        onReciter={(id) => changeSettings({ reciter: id })}
+        onWordHighlight={(on) => changeSettings({ wordHighlight: on })}
+        onRetry={retryAudio}
+      />
       {showSettings && (
         <SettingsSheet
           settings={settings}

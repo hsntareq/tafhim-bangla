@@ -96,7 +96,30 @@ export interface Settings {
   topBarLabels: boolean;
   bengaliFont: string;
   arabicFont: string;
+  // তিলাওয়াতের কারি — Quran.com recitation id (৭ = মিশারি রাশিদ
+  // আল-আফাসি, ডিফল্ট)। পুরোনো সেভ করা সেটিংসে না থাকলে ৭ ধরা হয়।
+  reciter: number;
+  // শব্দে শব্দে তিলাওয়াতে বাজছে শব্দটা হাইলাইট হবে কিনা — ডিফল্ট চালু।
+  wordHighlight: boolean;
 }
+
+// তিলাওয়াতের কারি — Quran.com API v4 recitations (১২ জন)।
+export const RECITERS: Array<{ id: number; name: string }> = [
+  { id: 7, name: "মিশারি রাশিদ আল-আফাসি" },
+  { id: 1, name: "আব্দুল বাসিত আব্দুস সামাদ — মুজাওয়াদ" },
+  { id: 2, name: "আব্দুল বাসিত আব্দুস সামাদ — মুরাত্তাল" },
+  { id: 3, name: "আব্দুর রহমান আস-সুদাইস" },
+  { id: 4, name: "আবু বকর আশ-শাত্রি" },
+  { id: 5, name: "হানি আর-রিফাই" },
+  { id: 6, name: "মাহমুদ খলিল আল-হুসারি" },
+  { id: 8, name: "মুহাম্মদ সিদ্দিক আল-মিনশাভি — মুজাওয়াদ" },
+  { id: 9, name: "মুহাম্মদ সিদ্দিক আল-মিনশাভি — মুরাত্তাল" },
+  { id: 10, name: "সাউদ আশ-শুরাইম" },
+  { id: 11, name: "মুহাম্মদ আত-তাবলাভি" },
+  { id: 12, name: "মাহমুদ খলিল আল-হুসারি — মুআল্লিম" },
+];
+
+export const RECITER_IDS = new Set(RECITERS.map((r) => r.id));
 
 export interface HomeData {
   userScope: string;
@@ -158,6 +181,12 @@ export interface WordMeaningsData {
 
 export interface MushafPagesData {
   ayahs: { number: number; page: number; juz: number }[];
+}
+
+// প্রতি আয়াতের তিলাওয়াত অডিও — Quran.com API v4, প্রতি আয়াতে আলাদা
+// MP3 (audio.qurancdn.com)। অডিও স্ট্রিম হয়, ডাউনলোড হয় না।
+export interface AyahAudioData {
+  ayahs: { number: number; audio: string }[];
 }
 
 export interface MushafPageStartData {
@@ -586,6 +615,7 @@ export const api = {
       verses: {
         verse_number: number;
         words: {
+          char_type_name?: string;
           text_uthmani?: string;
           translation?: { text?: string };
           transliteration?: { text?: string };
@@ -596,12 +626,35 @@ export const api = {
     return {
       ayahs: (raw.verses ?? []).map((v) => ({
         number: v.verse_number,
-        words: (v.words ?? []).map((w) => ({
+        // Quran.com appends one "end" token per ayah (the ayah-end number,
+        // e.g. '١' with translation '(১)') — it is not a word. Counting it
+        // made words.length exceed the displayed word count by one on every
+        // ayah, so ClickableArabic's exact-match gate disabled all taps.
+        words: (v.words ?? [])
+          .filter((w) => w.char_type_name === "word")
+          .map((w) => ({
           arabic: w.text_uthmani ?? "",
           meaning: w.translation?.text ?? "",
           transliteration: w.transliteration?.text ?? "",
           audio: w.audio_url ? `https://audio.qurancdn.com/${w.audio_url}` : "",
         })),
+      })),
+    };
+  },
+
+  async getAyahAudio(args: { surah: number; reciter: number }): Promise<AyahAudioData> {
+    const raw = (await fetchJson(
+      `${QURANCOM}/verses/by_chapter/${args.surah}?audio=${args.reciter}&fields=text_uthmani&per_page=300`,
+    )) as {
+      verses: {
+        verse_number: number;
+        audio?: { url?: string };
+      }[];
+    };
+    return {
+      ayahs: (raw.verses ?? []).map((v) => ({
+        number: v.verse_number,
+        audio: v.audio?.url ? `https://audio.qurancdn.com/${v.audio.url}` : "",
       })),
     };
   },

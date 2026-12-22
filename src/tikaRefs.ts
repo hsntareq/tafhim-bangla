@@ -271,20 +271,36 @@ const PATTERNS: Array<{ re: RegExp; adapt: Adapter }> = [
     adapt: tikaAdapter(1, 2),
   },
   // T5: "আয যুমার, টীকা ২" / "আন নামল, টীকা ২৩, ৪৫" /
-  // "সূরা সাবার ব্যাখ্যা টীকা, ৬৩".
+  // "সূরা সাবার ব্যাখ্যা টীকা, ৬৩" / "আশশূরা, টীকা নং ৬" —
+  // "টীকা"-র পরে "নং"/"নম্বর" থাকলেও চলবে।
   {
     re: new RegExp(
-      `(?:সূরা\\s+)?${NAME}(?:\\s+ব্যাখ্যা)?\\s*,?\\s*টীকা\\s*,?\\s*[-–—]?\\s*([${D}]+(?![${D}])(?![${D}]))(?![${D}])((?:\\s*,\\s*[${D}]+(?![${D}])|\\s+ও\\s+[${D}]+(?![${D}])(?![${D}]))*)`,
+      `(?:সূরা\\s+)?${NAME}(?:\\s+ব্যাখ্যা)?\\s*,?\\s*টীকা\\s*,?\\s*(?:নং|নম্বর)?\\s*[-–—]?\\s*([${D}]+(?![${D}])(?![${D}]))(?![${D}])((?:\\s*,\\s*[${D}]+(?![${D}])|\\s+ও\\s+[${D}]+(?![${D}])(?![${D}]))*)`,
       "gu",
     ),
     adapt: (m, base) => {
-      const surah = resolveSurahName(m[1]);
+      // The name may have swallowed preceding words ("দেখুন আশশূরা" in
+      // "…দেখুন আশশূরা, টীকা নং ৬") because the pattern has no "সূরা"
+      // anchor — retry with trailing words until one resolves to a surah,
+      // and start the link at the resolved name, not at the swallowed words.
+      const words = m[1].split(/\s+/).filter(Boolean);
+      let surah: number | null = null;
+      let nameStart = 0;
+      for (let i = 0; i < words.length; i++) {
+        const candidate = words.slice(i).join(" ");
+        const s = resolveSurahName(candidate);
+        if (s !== null) {
+          surah = s;
+          nameStart = m[0].indexOf(candidate);
+          break;
+        }
+      }
       if (surah === null) return { start: base + m.index, end: base + m.index + m[0].length, refs: [] };
       const refs: RefSpan[] = [];
       const first = toNumber(m[2]);
       if (isValidTika(surah, first)) {
         const s = spanOf(m, base, m[2]);
-        refs.push({ start: base + m.index, end: s.end, ref: { kind: "tika", surah, noteNo: first } });
+        refs.push({ start: base + m.index + nameStart, end: s.end, ref: { kind: "tika", surah, noteNo: first } });
       }
       if (m[3]) {
         for (const t of tailNumbers(m, base, m[3])) {
