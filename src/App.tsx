@@ -17,7 +17,6 @@ import {
   signOutUser,
   useFirebaseViewer as useSpaceViewer,
 } from "./firebase";
-import iconSvg from "./assets/icon.svg";
 import {
 MAKHRAJ_EXAMPLES,
 TAJWEED_EXAMPLES,
@@ -674,7 +673,8 @@ function useInstallPrompt() {
         start_url: ".",
         scope: ".",
         icons: [
-          { src: new URL(iconSvg, document.baseURI).href, sizes: "512x512", type: "image/svg+xml", purpose: "any" },
+          { src: new URL("./tafhim-bangla-logo-192.png", document.baseURI).href, sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: new URL("./tafhim-bangla-logo-512.png", document.baseURI).href, sizes: "512x512", type: "image/png", purpose: "any" },
         ],
       };
       const url = URL.createObjectURL(
@@ -6977,7 +6977,7 @@ function HomeView({
               </div>
               <h1 className="text-[20px] font-bold leading-6 sm:text-[23px] sm:leading-8">অর্থসহ কোরআন পড়ুন, <span className="block sm:inline">অনুধাবন করুন</span></h1>
             </div>
-            <img src={iconSvg} alt="" className="h-16 w-16 shrink-0 self-center rounded-2xl shadow-lg" />
+            <img src="./tafhim-bangla-logo-512.png" alt="" className="h-16 w-16 shrink-0 self-center rounded-2xl shadow-lg" />
           </div>
           {canInstall && (
             <button
@@ -8009,14 +8009,14 @@ export function App() {
   if (homeQuery.isPending && !home) {
     body = (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[var(--bg)] px-6 text-center">
-        <img src={iconSvg} alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
+        <img src="./tafhim-bangla-logo-512.png" alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
         <p className="font-semibold text-[var(--dim)]">Tafhim Bangla লোড হচ্ছে…</p>
       </div>
     );
   } else if (homeQuery.isError && !home) {
     body = (
       <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--bg)] px-6 text-center">
-        <img src={iconSvg} alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
+        <img src="./tafhim-bangla-logo-512.png" alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
         <p className="text-lg font-bold">লোড করা যায়নি</p>
         <p className="max-w-sm text-[var(--dim)]">
           প্রথমবার খুলতে ইন্টারনেট লাগবে। একবার খোলা সূরা পরে অফলাইনেও পড়া যাবে।
