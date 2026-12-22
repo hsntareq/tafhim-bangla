@@ -1534,11 +1534,12 @@ function SettingsSheet({
           the iOS PWA — pixel-proved from the user's screenshot: the sheet
           ended at ~795px of an 852px viewport, body background showing).
           h-full of this fixed overlay is the true height. The header's
-          top padding clears the status bar (safe-area inset + 10px). */}
+          top padding is the 60px clearance band + 10px, same as the
+          other headers. */}
       <div className="relative flex h-full w-full max-w-lg flex-col bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:h-auto sm:max-h-[88dvh] sm:rounded-3xl">
         <div
           className="flex shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 pb-2.5"
-          style={{ paddingTop: "calc(0.625rem + var(--twsa-safe-area-inset-top, 0px))" }}
+          style={{ paddingTop: "calc(60px + 0.625rem)" }}
         >
           <h2 className="text-lg font-bold">পাঠের সেটিংস</h2>
           <button type="button" aria-label="বন্ধ করুন" onClick={onClose} className="-mr-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
@@ -3897,7 +3898,13 @@ function Reader({
           ? "flex h-dvh flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]"
           : "min-h-dvh bg-[var(--bg)] text-[var(--text)]"
       }
+      style={{ paddingTop: 60 }}
     >
+      {/* Top scrim, as in every other view: paints the status-bar area
+          with the header's own green (theme-matched) so the top blends
+          with the phone's top bar instead of showing a gap or a
+          different colour. */}
+      <SafeAreaTopScrim backgroundColor="var(--header)" />
       {/* Sticky reader header — one slim row only, so it stops eating the
           page: back, surah name with its small info line (revelation,
           ayah count, saved pin) tucked under it inside the same row,
@@ -3905,9 +3912,10 @@ function Reader({
           reading, never sliding away on scroll down. */}
       <header
         ref={headerRef}
-        className="star-pattern sticky top-0 z-40 translate-y-0 bg-[var(--header)] text-[var(--on-header)] shadow-md"
+        className="star-pattern sticky z-40 translate-y-0 bg-[var(--header)] text-[var(--on-header)] shadow-md"
+        style={{ top: 60 }}
       >
-        <div className="mx-auto max-w-3xl px-2 pt-safe">
+        <div className="mx-auto max-w-3xl px-2" style={{ paddingTop: 8 }}>
           <div className="flex min-h-[52px] items-center">
             <button type="button" aria-label="সূরার তালিকায় ফিরুন" onClick={onBack} className="-ml-1.5 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full">
               <Icon d={I.back} size={22} />
@@ -4002,13 +4010,13 @@ function Reader({
           highlighted); tapping one opens it at its saved place via
           onOpenSurah, exactly as a home-list tap does. Tapping the
           dimmed backdrop or the close button dismisses it without
-          switching. The panel sits at the very top (with the safe-area
-          top padding) and its list scrolls. */}
+          switching. The panel starts below the 60px clearance band
+          (same clearance as the other headers) and its list scrolls. */}
       {showSurahList ? (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="সূরা বাছুন">
           <button type="button" aria-label="সূরা তালিকা বন্ধ করুন" onClick={() => setShowSurahList(false)} className="absolute inset-0 bg-black/55" />
-          <div className="absolute inset-x-0 top-0 mx-auto max-w-3xl bg-[var(--surface)] text-[var(--text)] shadow-xl">
-            <div className="pt-safe">
+          <div className="absolute inset-x-0 mx-auto max-w-3xl bg-[var(--surface)] text-[var(--text)] shadow-xl" style={{ top: 60 }}>
+            <div>
               <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1">
                 <p className="text-[15px] font-bold">সূরা বাছুন</p>
                 <button type="button" aria-label="বন্ধ করুন" onClick={() => setShowSurahList(false)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
@@ -4045,14 +4053,21 @@ function Reader({
         </div>
       ) : null}
 
-      {/* Bottom padding (pb-28) so the fixed main-menu bar at the
-          bottom never covers the end of the surah — 144px (pb-36) left
-          a wide empty band above the bar at the end of a surah. */}
+      {/* Bottom padding so the fixed main-menu bar at the bottom never
+          covers the end of the surah: exactly the nav height (64px)
+          plus the shell bottom-bar reserve, plus a 12px gap. A fixed
+          pb-28 left a wide empty band on screens with a small reserve,
+          and too little clearance when the reserve is large. */}
       <main
         className={
           settings.arabicOnly
             ? "mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col sm:px-5 sm:py-2.5"
-            : "mx-auto max-w-3xl pb-28 sm:px-5 sm:pt-2.5"
+            : "mx-auto max-w-3xl sm:px-5 sm:pt-2.5"
+        }
+        style={
+          settings.arabicOnly
+            ? undefined
+            : { paddingBottom: "76px" }
         }
       >
         {!settings.arabicOnly && banner && (
@@ -4646,7 +4661,8 @@ function Reader({
 
       {toast && (
         <div
-          className="fixed inset-x-0 bottom-28 z-50 flex justify-center px-4 pb-safe"
+          className="fixed inset-x-0 z-50 flex justify-center px-4"
+          style={{ bottom: "74px" }}
           role="status"
         >
           <p className="rounded-full bg-[var(--header)] px-4 py-2.5 font-semibold text-[var(--on-header)] shadow-xl">{toast}</p>
@@ -4814,11 +4830,21 @@ function BottomNav({
           className="fixed inset-0 z-30 bg-black/35"
         />
       )}
+      {/* Flush with the page's bottom edge: no safe-area bottom
+          padding on the nav and no host bottom-padding reserve — that
+          padding is exactly what lifted the bar a second time and
+          left the blank beige strip below the labels (the webview
+          already ends above the phone's bottom menu, so bottom: 0
+          sits the bar directly on it). The audit may flag the
+          buttons as possibly occluded by the phone's bottom bar, but
+          the padding it suggests is what Tarik rejected — keep it
+          off. Hide slide is a plain translate-y-full: with bottom 0
+          it clears the viewport exactly. */}
       <nav
         inert={!shown}
         aria-hidden={!shown}
         className={
-          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
+          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
             shown ? "translate-y-0" : "pointer-events-none translate-y-full"
           }`
         }
@@ -5529,13 +5555,14 @@ function ViewHeader({
 }) {
   return (
     <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-      {/* Title clears the status bar (safe-area inset + 1rem): it used to
-          start 24px from the top, under the status bar and the top
-          scrim's fade, so the title read as a ghost and the top band
-          looked empty. pb-4 (was pb-6) claws a little height back. */}
+      {/* Title starts below the 60px clearance band (60px + 1rem): it
+          used to start 24px from the top, under the status bar and
+          the top scrim's fade, so the title read as a ghost and the
+          top band looked empty. pb-4 (was pb-6) claws a little
+          height back. */}
       <div
         className="mx-auto flex max-w-3xl items-start justify-between gap-3 px-4 pb-4 sm:px-6"
-        style={{ paddingTop: "calc(var(--twsa-safe-area-inset-top, 0px) + 1rem)" }}
+        style={{ paddingTop: "calc(60px + 1rem)" }}
       >
         <div>
           <h1 className="text-[26px] font-bold leading-tight">{title}</h1>
@@ -5661,8 +5688,12 @@ function UndoToast({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 flex justify-center px-4 pb-safe" role="status">
-      <div className="mb-24 flex items-center gap-3 rounded-full bg-[var(--header)] py-2 pl-5 pr-2 text-[var(--on-header)] shadow-2xl">
+    <div
+      className="fixed inset-x-0 z-50 flex justify-center px-4"
+      style={{ bottom: "74px" }}
+      role="status"
+    >
+      <div className="flex items-center gap-3 rounded-full bg-[var(--header)] py-2 pl-5 pr-2 text-[var(--on-header)] shadow-2xl">
         <p className="font-semibold">{message}</p>
         <button
           type="button"
@@ -7297,13 +7328,14 @@ function HomeView({
           ট্যাব বারটা ঠিক এর নিচে একই সবুজ সেকশনে (স্টিকি), সার্চ
           নিচের অংশে; কৃতিত্ব ও লিংক ফুটারে। */}
       <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-        {/* Title clears the status bar (safe-area inset + 1rem): it used to
-            start 24px from the top, under the status bar and the top
-            scrim's fade, while a separate empty pt-safe band below it
-            pushed the filter bar down — that band is gone now. */}
+        {/* Title starts below the 60px clearance band (60px + 1rem):
+            it used to start 24px from the top, under the status bar
+            and the top scrim's fade, while a separate empty pt-safe
+            band below it pushed the filter bar down — that band is
+            gone now. */}
         <div
           className="mx-auto max-w-3xl px-4 sm:px-6"
-          style={{ paddingTop: "calc(var(--twsa-safe-area-inset-top, 0px) + 1rem)" }}
+          style={{ paddingTop: "calc(60px + 1rem)" }}
         >
           {/* দুটো লেখা মিলিয়ে আইকনের সমান হাইট (৬৪px): উপরের লাইন
               আইকনের মাথায়, শিরোনাম (ফোনে দুই লাইন) আইকনের তলায়। */}
@@ -7342,8 +7374,11 @@ function HomeView({
           সবুজ ব্যাকগ্রাউন্ডের স্পেস সব অবস্থায় সমান (৮px): সেকশনের
           py-2, বার–সার্চের মাঝে mt-2, আর স্লাইড ঠিক উপরের প্যাডিং +
           বারের সমান — তাই স্ক্রলে শুধু সার্চ থাকলেও তার উপরে ৮px,
-          নিচেও ৮px; নিচে বাড়তি ব্যাকগ্রাউন্ডের ফালি আর দেখা যায় না। */}
-      <div className="sticky top-0 z-30">
+          নিচেও ৮px; নিচে বাড়তি ব্যাকগ্রাউন্ডের ফালি আর দেখা যায় না।
+          সেকশনটা ৬০px ক্লিয়ারেন্স ব্যান্ডের ঠিক নিচে স্টিকি হয় —
+          ব্যান্ডটা (z-40) স্লাইড করা বারটাকে ঢেকে রাখে, তাই বার আর
+          উঁকি দেয় না। */}
+      <div className="sticky z-30" style={{ top: 60 }}>
         {/* সেফ-এরিয়ার ফালিটা স্লাইড করা সেকশনের উপরে থাকে, নইলে
             লুকানো বারের তলাটা ওই জায়গায় উঁকি দেয়। */}
         <div
@@ -7661,9 +7696,12 @@ interface AudioState {
   panelOpen: boolean;
 }
 
-// Mini player bar, fixed just above the bottom nav (it drops to the very
-// bottom when the nav hides on scroll). All text uses theme variables so
-// it stays readable in dark mode.
+// Mini player bar, fixed just above the bottom nav (it drops to the
+// very bottom when the nav hides on scroll). Its bottom edge is the
+// nav height (64px) when the nav shows, 0 when it hides — no host
+// bottom-padding reserve, so it always sits flush on the nav's top
+// edge. All text uses theme variables so it stays readable in dark
+// mode.
 function AudioPlayerBar({
   audio,
   surahName,
@@ -7685,9 +7723,7 @@ function AudioPlayerBar({
     <div
       className="fixed inset-x-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
       style={{
-        bottom: navShown
-          ? "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))"
-          : "var(--twsa-safe-area-inset-bottom, 0px)",
+        bottom: navShown ? "64px" : "0px",
       }}
       role="region"
       aria-label="তিলাওয়াতের প্লেয়ার"
@@ -9234,6 +9270,17 @@ export function App() {
 
   return (
     <div ref={appRootRef} className={themeClass} style={themeStyle}>
+      {/* ৬০px ক্লিয়ারেন্স ব্যান্ড: ভিউপোর্টের একদম উপরে স্থির একটা
+          ফালি, হেডারের নিজের সবুজে (var(--header) — থিম অনুযায়ী)
+          ভরা। এর নিচে হেডার/শিরোনাম শুরু হয়, তাই শিরোনাম পুরোপুরি
+          স্ট্যাটাস বার / Dynamic Island আর শেলের ফ্রস্টেড টপ বারের
+          নিচে থাকে — উপরে কোনো ফাঁক বা অন্য রং দেখা যায় না। স্ক্রল
+          করলে স্লাইড করা ফিল্টার বারটাও এই ব্যান্ডের আড়ালে লুকায়
+          (ব্যান্ড z-40, স্টিকি সেকশন z-30), আর স্টিকি বারগুলো
+          ব্যান্ডের ঠিক নিচে (top: 60px) আটকে থাকে। শিট/ড্রপডাউন
+          (z-50) ব্যান্ডের উপরে আঁকা হয়, তাই ওদের নিজেদের হেডারে
+          একই ৬০px ক্লিয়ারেন্স দেওয়া আছে। */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-[var(--header)]" style={{ height: 60 }} />
       {body}
       {/* তিলাওয়াতের অডিও এলিমেন্ট — একটাই, App-এর রুটে; ড্রাইভার
           effect (উপরে) এর src বদলায় আর চালায়। */}
