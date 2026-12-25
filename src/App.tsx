@@ -10,7 +10,6 @@ type PointerEvent as ReactPointerEvent,
 type ReactNode,
 } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SafeAreaTopScrim } from "./spaceShim";
 import { api, RECITERS, RECITER_IDS, type ApiResponse, type AyahAudioData, type WordMeaningsData } from "./api";
 import {
   signInWithGoogle,
@@ -1525,13 +1524,13 @@ function SettingsSheet({
     };
   }, []);
   // শিটটা নিচের মেইন মেনুর উপরে শেষ হয় (মেনুর মাপা উচ্চতা
-  // --qr-nav-h): সেটিংস খোলা অবস্থায়ও পড়ুন/টিকা/মুখস্ত/
+  // --qr-bottom-nav-h): সেটিংস খোলা অবস্থায়ও পড়ুন/টিকা/মুখস্ত/
   // শুনুন/আরও মেনু নিচে দেখা যায় আর চাপ দেওয়া যায়। মেনুতে
   // চাপ দিলে navigate() সেটিংস বন্ধ করে সেই ট্যাবে নিয়ে যায়।
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center sm:items-center"
-      style={{ bottom: "calc(var(--qr-nav-h, 64px))" }}
+      style={{ bottom: "var(--qr-bottom-nav-h, 64px)" }}
       role="dialog"
       aria-modal="true"
       aria-label="পাঠের সেটিংস"
@@ -1544,12 +1543,12 @@ function SettingsSheet({
           the iOS PWA — pixel-proved from the user's screenshot: the sheet
           ended at ~795px of an 852px viewport, body background showing).
           h-full of this fixed overlay is the true height. The header's
-          top padding is the 60px clearance band + 10px, same as the
+          top padding is the --qr-top-clear clearance + 10px, same as the
           other headers. */}
       <div className="relative flex h-full w-full max-w-lg flex-col bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:h-auto sm:max-h-[88%] sm:rounded-3xl">
         <div
           className="flex shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 pb-2.5"
-          style={{ paddingTop: "calc(60px + 0.625rem)" }}
+          style={{ paddingTop: "calc(var(--qr-top-clear, 0px) + 0.625rem)" }}
         >
           <h2 className="text-lg font-bold">পাঠের সেটিংস</h2>
           <button type="button" aria-label="বন্ধ করুন" onClick={onClose} className="-mr-2 flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
@@ -3908,13 +3907,7 @@ function Reader({
           ? "flex h-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]"
           : "min-h-full bg-[var(--bg)] text-[var(--text)]"
       }
-      style={{ paddingTop: 60 }}
     >
-      {/* Top scrim, as in every other view: paints the status-bar area
-          with the header's own green (theme-matched) so the top blends
-          with the phone's top bar instead of showing a gap or a
-          different colour. */}
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
       {/* Sticky reader header — one slim row only, so it stops eating the
           page: back, surah name with its small info line (revelation,
           ayah count, saved pin) tucked under it inside the same row,
@@ -3922,11 +3915,10 @@ function Reader({
           reading, never sliding away on scroll down. */}
       <header
         ref={headerRef}
-        className="star-pattern sticky z-40 translate-y-0 bg-[var(--header)] text-[var(--on-header)] shadow-md"
-        style={{ top: 60 }}
+        className="qr-appbar sticky top-0 z-40 translate-y-0"
       >
-        <div className="mx-auto max-w-3xl px-2" style={{ paddingTop: 8 }}>
-          <div className="flex min-h-[52px] items-center">
+        <div className="mx-auto max-w-3xl px-2" style={{ paddingTop: "var(--qr-top-clear, 0px)" }}>
+          <div className="flex h-14 items-center">
             <button type="button" aria-label="সূরার তালিকায় ফিরুন" onClick={onBack} className="-ml-1.5 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full">
               <Icon d={I.back} size={22} />
             </button>
@@ -4020,12 +4012,12 @@ function Reader({
           highlighted); tapping one opens it at its saved place via
           onOpenSurah, exactly as a home-list tap does. Tapping the
           dimmed backdrop or the close button dismisses it without
-          switching. The panel starts below the 60px clearance band
-          (same clearance as the other headers) and its list scrolls. */}
+          switching. The panel starts below the app bar
+          (--qr-top-clear + 3.5rem, the header's height) and its list scrolls. */}
       {showSurahList ? (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="সূরা বাছুন">
           <button type="button" aria-label="সূরা তালিকা বন্ধ করুন" onClick={() => setShowSurahList(false)} className="absolute inset-0 bg-black/55" />
-          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-3xl flex-col bg-[var(--surface)] text-[var(--text)] shadow-xl" style={{ top: 60 }}>
+          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-3xl flex-col bg-[var(--surface)] text-[var(--text)] shadow-xl" style={{ top: "calc(var(--qr-top-clear, 0px) + 3.5rem)" }}>
             <div className="shrink-0">
               <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1">
                 <p className="text-[15px] font-bold">সূরা বাছুন</p>
@@ -4067,8 +4059,8 @@ function Reader({
 
       {/* Bottom padding so the fixed main-menu bar at the bottom never
           covers the end of the surah: the nav's measured height
-          (--qr-nav-h, published by BottomNav from its real
-          offsetHeight) plus a 12px gap. No assumed 76px, no
+          (--qr-bottom-nav-h, published by BottomNav from its real
+          offsetHeight) plus a 1rem gap. No assumed 76px, no
           safe-area inset — the nav carries no pb-safe any more, so
           its height is just its content. A fixed pb-28 left a wide
           empty band on screens with a small reserve, and too little
@@ -4082,7 +4074,7 @@ function Reader({
         style={
           settings.arabicOnly
             ? undefined
-            : { paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }
+            : { paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }
         }
       >
         {!settings.arabicOnly && banner && (
@@ -4666,18 +4658,20 @@ function Reader({
         <BottomNav
           tab={navTab}
           onNavigate={onNavigateTab}
-          onOpenAudio={onOpenAudio}
+          audioPlaying={audioPlaying}
           audioActive={audioActive}
+          onPlay={onOpenAudio}
           tikaCount={navTikaCount}
           memorizeCount={navMemorizeCount}
           shown
+          elevated={showSettings}
         />
       )}
 
       {toast && (
         <div
           className="fixed inset-x-0 z-50 flex justify-center px-4"
-          style={{ bottom: "74px" }}
+          style={{ bottom: "calc(var(--qr-bottom-nav-h, 4rem) + 0.75rem)" }}
           role="status"
         >
           <p className="rounded-full bg-[var(--header)] px-4 py-2.5 font-semibold text-[var(--on-header)] shadow-xl">{toast}</p>
@@ -4767,212 +4761,196 @@ function Reader({
 }
 
 // ---------- Menus: টিকা / মুখস্ত / টপিক ----------
+// নিচের মেইন মেনু — পড়ুন, টিকা, মুখস্ত, শুনুন, তারপর আরও
+// (আরও-তে থাকে তাজভীদ, অফলাইন, টপিকস): কোনো আইকন বাদ যায় না,
+// ৬৫px ক্যানভাসই মেনুর সত্যিকারের উচ্চতা (সে কারণেই মেনুর হাইট
+// ৬৫px-এ বাঁধা)। মেনুর তলায় ফাঁকা জায়গা থাকে না — মেনুর নিচে
+// প্যাডিং নেই (পাঠকের নির্দেশ, 2026-12-25): প্যাডিং দিলেই
+// লেবেলের নিচে ফাঁকা সাদা জায়গা থেকে যায়।
 function BottomNav({
   tab,
   onNavigate,
-  onOpenAudio,
-  audioActive,
   tikaCount,
   memorizeCount,
   shown,
+  elevated = false,
+  audioPlaying,
+  audioActive,
+  onPlay,
 }: {
   tab: Tab;
   onNavigate: (tab: Tab) => void;
-  // ‘শুনুন’ কোনো ট্যাব নয় — তিলাওয়াতের প্লেয়ার খোলে (চলতি সূরার
-  // জন্য; হোম থেকে খুললে সর্বশেষ পড়া সূরা, নইলে সূরা ১)।
-  onOpenAudio: () => void;
-  // প্লেয়ার খোলা বা তিলাওয়াত চলছে/থেমে আছে — বোতামটা তখন active দেখায়।
-  audioActive: boolean;
   tikaCount: number;
   memorizeCount: number;
-  // নিচে স্ক্রল করলে মেনু স্লাইড করে লুকিয়ে যায়, উপরে ফিরলে আসে।
   shown: boolean;
+  elevated?: boolean;
+  audioPlaying: boolean;
+  audioActive: boolean;
+  onPlay: () => void;
 }) {
-  const items: Array<{ value: Tab | "audio"; label: string; icon: string; badge?: number; hint?: string }> = [
-    { value: "read", label: "পড়ুন", icon: I.book },
-    { value: "tika", label: "টিকা", icon: I.bookmark, badge: tikaCount },
-    { value: "memorize", label: "মুখস্ত", icon: I.grad, badge: memorizeCount },
-    { value: "audio", label: "শুনুন", icon: I.play },
-    { value: "categories", label: "টপিকস", icon: I.layers },
-    { value: "tajweed", label: "তাজভীদ", icon: I.sound, hint: "রঙের অর্থ ও মাখরাজ" },
-    { value: "offline", label: "অফলাইন", icon: I.download, hint: "সূরা ডাউনলোড" },
+  const entries = [
+    { kind: "tab" as const, value: "read" as Tab, label: "পড়ুন", icon: I.book },
+    { kind: "tab" as const, value: "tika" as Tab, label: "টিকা", icon: I.bookmark, count: tikaCount },
+    { kind: "tab" as const, value: "memorize" as Tab, label: "মুখস্ত", icon: I.grad, count: memorizeCount },
+    { kind: "play" as const, label: audioPlaying ? "বিরতি" : "শুনুন" },
+    { kind: "tab" as const, value: "tajweed" as Tab, label: "তাজভীদ", icon: I.sound, hint: "রঙের অর্থ ও মাখরাজ" },
+    { kind: "tab" as const, value: "offline" as Tab, label: "অফলাইন", icon: I.download, hint: "সূরা ডাউনলোড" },
   ];
-  // জায়গার চেয়ে আইটেম বেশি হলে অতিরিক্তগুলো ‘আরও’ মেনুতে উঠে যায়:
-  // বারের আসল প্রস্থ মেপে ঠিক হয় কয়টা আইটেম আরামে ধরে (আইটেম প্রতি
-  // ~৭৬px)। ফোনে তাই পড়ুন/টিকা/মুখস্ত/শুনুন দেখা যায়, টপিকস,
-  // তাজভীদ আর অফলাইন ‘আরও’-এর ভেতরে; বড় স্ক্রিনে সবগুলোই এক সারিতে।
-  const barRef = useRef<HTMLDivElement | null>(null);
-  const [barWidth, setBarWidth] = useState(() =>
-    typeof window === "undefined" ? 390 : Math.min(window.innerWidth, 768),
-  );
+  const topicsEntry = {
+    kind: "tab" as const,
+    value: "categories" as Tab,
+    label: "টপিকস",
+    icon: I.layers,
+    hint: "বিষয়ভিত্তিক আয়াত ও নিজের টপিক",
+  };
   const [moreOpen, setMoreOpen] = useState(false);
-  useEffect(() => {
-    const el = barRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => setBarWidth(el.clientWidth));
-    observer.observe(el);
-    setBarWidth(el.clientWidth);
-    return () => observer.disconnect();
-  }, []);
-  // মেনুর উচ্চতা মাপা হয়, ধরে নেওয়া হয় না (২৫ ডিসেম্বর ২০২৬,
-  // দ্বিতীয় ফিক্স): নেভের আসল offsetHeight --qr-nav-h ভ্যারিয়েবলে
-  // লেখা হয়, আর কনটেন্টের নিচের ফাঁকা (মেইন, শিট, প্লেয়ার বার)
-  // সেই মাপা উচ্চতা দিয়েই হিসাব হয় — ৭৬px/৬৪px ধরে নেওয়া নয়।
-  // নেভে pb-safe নেই বলে মাপা উচ্চতায় ইনসেট ধরা থাকে না।
   const navRef = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    const el = navRef.current;
-    if (!el) return;
-    const publish = () => {
-      document.documentElement.style.setProperty("--qr-nav-h", `${el.offsetHeight}px`);
-    };
-    publish();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(publish);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+  const [barWidth, setBarWidth] = useState(() =>
+    typeof window === "undefined" ? 768 : Math.min(window.innerWidth, 768),
+  );
+  // ভিউটা যত চওড়াই হোক, নিচের মেনু সর্বোচ্চ এক লাইনে পাঁচটা
+  // আইকনই দেখায় (মাঝে আরও); বাকিগুলো ‘আরও’ মেনুতে থাকে।
   const slots = Math.max(3, Math.floor(barWidth / 76));
-  const overflow = items.length > slots;
-  const visible = overflow ? items.slice(0, Math.max(2, slots - 1)) : items;
-  const hidden = overflow ? items.slice(visible.length) : [];
-  const hiddenActive = hidden.some((i) => i.value === tab);
-  useEffect(() => {
-    if (!overflow) setMoreOpen(false);
-  }, [overflow]);
+  const visible = entries.slice(0, Math.max(2, slots - 1));
+  const hidden = [topicsEntry, ...entries.slice(visible.length)];
+  // সক্রিয় আইটেম ‘আরও’র ভেতরে থাকলে আরও বোতামটাও সক্রিয় দেখায়।
+  const hiddenActive = hidden.some(
+    (it) => it.kind === "tab" && tab === it.value,
+  );
   useEffect(() => {
     if (!shown) setMoreOpen(false);
   }, [shown]);
-
-  const go = (next: Tab | "audio") => {
+  // নিচের মেনুর আসল উচ্চতা মাপা হয় — শিট/অডিও প্লেয়ার সেই
+  // উচ্চতার ওপর বসে। মেনুর উচ্চতা মাপতে বসা হয় মেনুর ভেতরের
+  // <nav> থেকেই। হোস্টের নিচের বারের জায়গাটাও ধরা হয় (যদি থাকে)
+  // যাতে মেনুটা আসল উচ্চতায় ঠিকমতো বসে।
+  useEffect(() => {
+    if (moreOpen) return;
+    const el = navRef.current;
+    if (!el) return;
+    const hostBottom = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue("--bottom-padding"),
+    ) || 0;
+    document.documentElement.style.setProperty(
+      "--qr-bottom-nav-h",
+      `${el.offsetHeight + hostBottom}px`,
+    );
+    const ro = new ResizeObserver(() => {
+      document.documentElement.style.setProperty(
+        "--qr-bottom-nav-h",
+        `${el.offsetHeight + hostBottom}px`,
+      );
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [moreOpen]);
+  function go(next: Tab) {
     setMoreOpen(false);
-    if (next === "audio") {
-      onOpenAudio();
-      return;
-    }
     onNavigate(next);
-  };
-
+  }
   return (
     <>
-      {moreOpen && hidden.length > 0 && (
+      {/* হোস্টের নিচের বারের জায়গা: একই রঙের ফালি, যাতে মেনুর
+          নিচে কোনো ফাঁকা ক্রিম/সাদা ফালি না থাকে। */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-[var(--header)]"
+        style={{ height: "var(--qr-host-bottom, 0px)" }}
+      />
+      {moreOpen ? (
         <button
           type="button"
-          aria-label="আরও মেনু বন্ধ করুন"
+          aria-label="মেনু বন্ধ করুন"
           onClick={() => setMoreOpen(false)}
-          className="fixed inset-0 z-30 bg-black/35"
+          className={`fixed inset-0 bg-black/35 ${elevated ? "z-[55]" : "z-30"}`}
         />
-      )}
-      {/* নিচের একদম কিনারায় লাগানো, নিচে কোনো প্যাডিং নেই
-          (২৫ ডিসেম্বর ২০২৬, দ্বিতীয় ফিক্স — ব্যবহারকারীর নির্দেশ:
-          বটমে কোনো ফিক্সড প্যাডিং থাকবে না; আগে এখানে pb-safe
-          ছিল, সেটা তুলে দেওয়া হয়েছে, কারণ হোস্টেড অ্যাপে সেফ-এরিয়া
-          প্যাডিং দুইবার হিসাব হচ্ছিল। অ্যাপের হাইট ডিভাইসের হাইটের
-          ১০০%, তাই মেনু সরাসরি স্ক্রিনের তলায় বসে। Hide slide is
-          a plain translate-y-full: with bottom 0 it clears the
-          viewport exactly. */}
+      ) : null}
       <nav
         ref={navRef}
+        style={{ bottom: "var(--qr-host-bottom, 0px)" }}
+        className={`qr-bottombar fixed inset-x-0 motion-safe:transition-transform motion-safe:duration-300 ${elevated ? "z-[60]" : "z-40"} ${shown ? "translate-y-0" : "pointer-events-none translate-y-full"}`}
         inert={!shown}
         aria-hidden={!shown}
-        className={
-          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
-            shown ? "translate-y-0" : "pointer-events-none translate-y-full"
-          }`
-        }
         aria-label="প্রধান মেনু"
       >
-        {moreOpen && hidden.length > 0 && (
-          <div
-            className="mx-auto max-w-3xl px-3 pb-1 pt-3"
-            role="menu"
-            aria-label="আরও মেনু"
-          >
+        {moreOpen ? (
+          <div className="mx-auto max-w-3xl px-3 pb-1 pt-3">
             <div className="grid grid-cols-2 gap-2">
-              {hidden.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  role="menuitem"
-                  aria-current={tab === item.value ? "page" : undefined}
-                  onClick={() => go(item.value)}
-                  className={`relative flex min-h-14 items-center gap-3 rounded-2xl border px-4 py-3 text-left ${
-                    tab === item.value
-                      ? "border-[var(--accent)] bg-[var(--tafsir-bg)] text-[var(--accent)]"
-                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
-                  }`}
-                >
-                  <Icon d={item.icon} size={23} />
-                  <span className="min-w-0">
-                    <span className="block text-[15px] font-bold leading-5">{item.label}</span>
-                    {item.hint && (
-                      <span className="block text-[12px] leading-4 text-[var(--dim)]">
-                        {item.hint}
-                      </span>
-                    )}
-                  </span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute right-2 top-2 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
-                      {bn(item.badge)}
+              {hidden.map((it) => {
+                if (it.kind !== "tab") return null;
+                return (
+                  <button
+                    key={it.value}
+                    type="button"
+                    onClick={() => go(it.value)}
+                    className="flex items-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-left"
+                  >
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${tab === it.value ? "bg-[var(--tafsir-bg)] text-[var(--accent)]" : "bg-[var(--tafsir-bg)] text-[var(--dim)]"}`}>
+                      <Icon d={it.icon} size={19} />
                     </span>
-                  )}
-                </button>
-              ))}
+                    <span className="min-w-0">
+                      <span className="block text-[14px] font-bold leading-5">{it.label}</span>
+                      {it.hint ? <span className="block truncate text-[12px] leading-4 text-[var(--dim)]">{it.hint}</span> : null}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-        )}
+        ) : null}
         <div
-          ref={barRef}
-          className="mx-auto grid max-w-3xl px-1 py-1.5 sm:px-2"
-          style={{
-            gridTemplateColumns: `repeat(${visible.length + (hidden.length > 0 ? 1 : 0)}, minmax(0, 1fr))`,
-          }}
+          className="mx-auto grid max-w-3xl px-1 pb-1 pt-1.5 sm:px-2"
+          style={{ gridTemplateColumns: `repeat(${visible.length + 1}, minmax(0, 1fr))` }}
         >
-          {visible.map((item) => {
-            const active = item.value === "audio" ? audioActive : tab === item.value;
-            return (
-            <button
-              key={item.value}
-              type="button"
-              aria-current={item.value !== "audio" && tab === item.value ? "page" : undefined}
-              onClick={() => go(item.value)}
-              className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap rounded-2xl px-0.5 py-1.5 text-[12px] font-bold sm:px-2 sm:text-[13px] ${
-                active ? "bg-[var(--tafsir-bg)] text-[var(--accent)]" : "text-[var(--dim)]"
-              }`}
-            >
-              <Icon d={item.value === "audio" && audioActive ? I.pause : item.icon} size={21} />
-              {item.label}
-              {item.badge !== undefined && item.badge > 0 && (
-                <span className="absolute right-1/2 top-0.5 translate-x-6 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
-                  {bn(item.badge)}
+          {visible.map((it) =>
+            it.kind === "play" ? (
+              <button
+                key="play"
+                type="button"
+                aria-label={audioPlaying ? "তিলাওয়াত বিরতি দিন" : "তিলাওয়াত শুনুন"}
+                aria-pressed={audioPlaying}
+                onClick={onPlay}
+                className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap px-0.5 py-0.5 text-[12px] font-bold leading-4 sm:px-2 sm:text-[13px] ${audioActive ? "text-[var(--gold-bright)]" : "text-[var(--header-dim)]"}`}
+              >
+                <span className={`flex h-7 w-11 items-center justify-center rounded-full ${audioActive ? "qr-nav-pill" : ""}`}>
+                  <span className="flex h-[22px] w-[22px] items-center justify-center rounded-full bg-[var(--gold-bright)] text-[var(--on-gold)]">
+                    <Icon d={audioPlaying ? I.pause : I.play} size={13} />
+                  </span>
                 </span>
-              )}
-            </button>
-            );
-          })}
-          {hidden.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={moreOpen}
-              aria-haspopup="menu"
-              aria-label={`আরও — ${hidden.map((i) => i.label).join(", ")}`}
-              onClick={() => setMoreOpen((v) => !v)}
-              className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap rounded-2xl px-0.5 py-1.5 text-[12px] font-bold sm:px-2 sm:text-[13px] ${
-                moreOpen || hiddenActive
-                  ? "bg-[var(--tafsir-bg)] text-[var(--accent)]"
-                  : "text-[var(--dim)]"
-              }`}
-            >
-              <Icon d={I.more} size={21} />
-              আরও
-              {hiddenActive && !moreOpen && (
-                <span
-                  aria-hidden="true"
-                  className="absolute right-1/2 top-1 h-2 w-2 translate-x-5 rounded-full bg-[var(--gold-bright)]"
-                />
-              )}
-            </button>
+                <span>{it.label}</span>
+              </button>
+            ) : (
+              <button
+                key={it.value}
+                type="button"
+                onClick={() => go(it.value)}
+                className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap px-0.5 py-0.5 text-[12px] font-bold leading-4 sm:px-2 sm:text-[13px] ${tab === it.value ? "text-[var(--gold-bright)]" : "text-[var(--header-dim)]"}`}
+              >
+                <span className={`flex h-7 w-11 items-center justify-center rounded-full ${tab === it.value ? "qr-nav-pill" : ""}`}>
+                  <Icon d={it.icon} size={21} />
+                </span>
+                <span>{it.label}</span>
+                {typeof it.count === "number" && it.count > 0 ? (
+                  <span className="absolute right-1/2 top-0 translate-x-7 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">{bn(it.count)}</span>
+                ) : null}
+              </button>
+            ),
           )}
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            aria-label="আরও মেনু"
+            className={`relative flex min-w-0 flex-col items-center gap-0.5 whitespace-nowrap px-0.5 py-0.5 text-[12px] font-bold leading-4 sm:px-2 sm:text-[13px] ${moreOpen || hiddenActive ? "text-[var(--gold-bright)]" : "text-[var(--header-dim)]"}`}
+          >
+            <span className={`flex h-7 w-11 items-center justify-center rounded-full ${moreOpen || hiddenActive ? "qr-nav-pill" : ""}`}>
+              <Icon d={I.more} size={21} />
+            </span>
+            <span>আরও</span>
+            {hiddenActive && !moreOpen ? (
+              <span className="absolute right-1/2 top-0.5 h-2 w-2 translate-x-6 rounded-full bg-[var(--gold-bright)]" />
+            ) : null}
+          </button>
         </div>
       </nav>
     </>
@@ -5170,13 +5148,13 @@ function OfflineView({
 
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
+      <TopSafeBand />
       <ViewHeader
         title="অফলাইন ডাউনলোড"
         subtitle="সবগুলো সূরা একসাথে, অথবা একটা একটা করে ডিভাইসে নামিয়ে রাখুন — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         <section
           aria-label="অফলাইন ডাউনলোডের অবস্থা"
           className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5466,13 +5444,12 @@ function TajweedView({
   const set2 = colorSet === "set2";
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="তাজভীদ"
         subtitle="পড়ার সময় আরবি হরফে যে রঙগুলো দেখা যায়, কোন রঙে কোন নিয়ম — আর প্রতিটি হরফ মুখের কোথা থেকে বের হয় (মাখরাজ)।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         <section
           aria-label="তাজভীদ রঙের সেট বেছে নিন"
           className="mb-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5576,6 +5553,59 @@ function TajweedView({
   );
 }
 
+function TopSafeBand() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-[var(--header)]"
+      style={{ height: "var(--qr-top-clear, 0px)" }}
+    />
+  );
+}
+
+/* The one flat solid app bar, used everywhere (BJI OMS style): logo +
+   তাফহীম বাংলা, any extra controls, settings button. Top clearance
+   (status bar + host bar) is padding INSIDE the bar, so the header
+   colour starts at the screen edge — no gradient wash, no gap. */
+function AppBar({
+  onOpenSettings,
+  settingsButton = true,
+  children,
+}: {
+  onOpenSettings?: () => void;
+  settingsButton?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="qr-appbar sticky top-0 z-40">
+      <div
+        className="mx-auto max-w-3xl px-4 sm:px-6"
+        style={{ paddingTop: "var(--qr-top-clear, 0px)" }}
+      >
+        <div className="flex h-14 items-center gap-2.5">
+          <img
+            src="./tafhim-bangla-logo-192.png"
+            alt=""
+            className="h-10 w-10 shrink-0 rounded-[10px]"
+          />
+          <p className="min-w-0 flex-1 truncate text-[17px] font-bold leading-6">তাফহীম বাংলা</p>
+          {children}
+          {settingsButton && onOpenSettings ? (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="-mr-2 flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-full text-[var(--header-dim)]"
+              aria-label="সেটিংস খুলুন"
+            >
+              <Icon d={I.sliders} size={21} />
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+}
+
 function ViewHeader({
   title,
   subtitle,
@@ -5586,30 +5616,16 @@ function ViewHeader({
   onOpenSettings: () => void;
 }) {
   return (
-    <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-      {/* Title starts below the 60px clearance band (60px + 1rem): it
-          used to start 24px from the top, under the status bar and
-          the top scrim's fade, so the title read as a ghost and the
-          top band looked empty. pb-4 (was pb-6) claws a little
-          height back. */}
-      <div
-        className="mx-auto flex max-w-3xl items-start justify-between gap-3 px-4 pb-4 sm:px-6"
-        style={{ paddingTop: "calc(60px + 1rem)" }}
-      >
-        <div>
-          <h1 className="text-[26px] font-bold leading-tight">{title}</h1>
-          <p className="mt-1 max-w-md text-[15px] leading-6 text-[var(--header-dim)]">{subtitle}</p>
-        </div>
-        <button
-          type="button"
-          aria-label="পাঠের সেটিংস"
-          onClick={onOpenSettings}
-          className="rounded-full bg-white/10 p-2"
-        >
-          <Icon d={I.sliders} size={19} />
-        </button>
+    <>
+      <AppBar onOpenSettings={onOpenSettings} />
+      {/* Title just below the app bar (pt-4): BJI OMS has its title
+          close under its solid header; no 60px clearance band, no
+          star pattern, no shadow — the title sits on the page colour. */}
+      <div className="mx-auto max-w-3xl px-4 pt-4 sm:px-6">
+        <h1 className="text-[24px] font-bold leading-tight">{title}</h1>
+        <p className="mt-1 max-w-md text-[15px] leading-6 text-[var(--dim)]">{subtitle}</p>
       </div>
-    </header>
+    </>
   );
 }
 
@@ -5722,7 +5738,7 @@ function UndoToast({
   return (
     <div
       className="fixed inset-x-0 z-50 flex justify-center px-4"
-      style={{ bottom: "74px" }}
+      style={{ bottom: "calc(var(--qr-bottom-nav-h, 4rem) + 0.75rem)" }}
       role="status"
     >
       <div className="flex items-center gap-3 rounded-full bg-[var(--header)] py-2 pl-5 pr-2 text-[var(--on-header)] shadow-2xl">
@@ -5780,13 +5796,13 @@ function TikaView({
 
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
+      <TopSafeBand />
       <ViewHeader
         title="সেভ করা টিকা"
         subtitle="যে টিকা পড়ছিলেন তা এখানে থাকবে — শেষ পড়া টিকা আর নিজে সেভ করা টিকাগুলো, টপিক অনুযায়ী সাজানো যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         {home.lastNote && (
           <section aria-label="শেষ পড়া টিকা" className="mb-6">
             <LastNoteCard
@@ -6054,13 +6070,13 @@ function MemorizeView({
 
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
+      <TopSafeBand />
       <ViewHeader
         title="মুখস্ত"
         subtitle="হেফজ কুরআনের পৃষ্ঠার মতো সাজানো — আয়াত লুকিয়ে নিজে নিজে যাচাই করুন, ট্যাপ করলেই আবার দেখা যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         {home.memorize.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[var(--surface)] px-3.5 py-1.5 text-sm font-bold shadow-sm">
@@ -6812,13 +6828,13 @@ function CategoriesView({
 
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
+      <TopSafeBand />
       <ViewHeader
         title="টপিকস"
         subtitle="সেভ করা টিকা আর মুখস্ত আয়াত নিজের মতো করে ভাগ করে রাখুন — যেমন দোয়া, আকীদা, পরিবার।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         <section aria-label="নতুন টপিক বানান" className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 shadow-sm">
           <h2 className="font-bold">নতুন টপিক বানান</h2>
           <form
@@ -7358,69 +7374,45 @@ function HomeView({
 
   return (
     <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
-      <SafeAreaTopScrim backgroundColor="var(--header)" />
-      {/* উপরের টাইটেল আগের মতোই — বড় শিরোনাম আর আইকন; সাবটাইটেল লেখাটা নেই।
-          শুধু বাড়তি জিনিস ছোট: হলুদ অফলাইন পিল এখন প্রথম লাইনের
-          পাশে ছোট্ট ‘অফলাইন’, ‘X সূরায় পড়া চলছে’ বাটন/সংখ্যা নেই
-          (‘চলছে’ ট্যাব দিয়েই কাজ হয়), সার্চের নিচের নির্দেশনা নেই।
-          ট্যাব বারটা ঠিক এর নিচে একই সবুজ সেকশনে (স্টিকি), সার্চ
-          নিচের অংশে; কৃতিত্ব ও লিংক ফুটারে। */}
-      <header className="star-pattern bg-[var(--header)] text-[var(--on-header)]">
-        {/* Title starts below the 60px clearance band (60px + 1rem):
-            it used to start 24px from the top, under the status bar
-            and the top scrim's fade, while a separate empty pt-safe
-            band below it pushed the filter bar down — that band is
-            gone now. */}
-        <div
-          className="mx-auto max-w-3xl px-4 sm:px-6"
-          style={{ paddingTop: "calc(60px + 1rem)" }}
-        >
-          {/* দুটো লেখা মিলিয়ে আইকনের সমান হাইট (৬৪px): উপরের লাইন
-              আইকনের মাথায়, শিরোনাম (ফোনে দুই লাইন) আইকনের তলায়। */}
-          <div className="flex items-stretch justify-between gap-3">
-            <div className="flex min-h-16 min-w-0 flex-1 flex-col justify-between">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <p className="text-[13px] font-semibold leading-4 tracking-wide text-[var(--gold-bright)] sm:text-sm sm:leading-5">
-                  তাফহীমুল কুরআন তাফসীরসহ
-                </p>
-                {!online && (
-                  <span className="flex items-center gap-1 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
-                    <Icon d={I.wifiOff} size={12} /> অফলাইন
-                  </span>
-                )}
-              </div>
-              <h1 className="text-[20px] font-bold leading-6 sm:text-[23px] sm:leading-8">অর্থসহ কোরআন পড়ুন, <span className="block sm:inline">অনুধাবন করুন</span></h1>
-            </div>
-            <img src="./tafhim-bangla-logo-512.png" alt="" className="h-16 w-16 shrink-0 self-center rounded-2xl shadow-lg" />
-          </div>
-          {canInstall && (
-            <button
-              type="button"
-              onClick={onInstall}
-              className="mt-3 flex min-h-[36px] items-center gap-1.5 rounded-full bg-[var(--gold-bright)] px-3.5 text-sm font-bold text-[var(--on-gold)]"
-            >
-              <Icon d={I.download} size={15} /> অ্যাপ ইনস্টল করুন
-            </button>
-          )}
-        </div>
-      </header>
+      <TopSafeBand />
+      <AppBar
+        onOpenSettings={onOpenSettings}
+        settingsButton={false}
+      >
+        {!online && (
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-[var(--gold-bright)] px-1.5 text-[11px] font-bold leading-4 text-[var(--on-gold)]">
+            <Icon d={I.wifiOff} size={12} /> অফলাইন
+          </span>
+        )}
+        {canInstall && (
+          <button
+            type="button"
+            onClick={onInstall}
+            className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full bg-[var(--gold-bright)] px-3 text-sm font-bold text-[var(--on-gold)]"
+          >
+            <Icon d={I.download} size={15} /> অ্যাপ ইনস্টল করুন
+          </button>
+        )}
+      </AppBar>
+      {/* Title just below the app bar (pt-4): BJI OMS has its title
+          close under its solid header; no 60px clearance band, no
+          star pattern, no shadow. */}
+      <div className="mx-auto max-w-3xl px-4 pt-4 sm:px-6">
+        <p className="text-[13px] font-semibold leading-4 tracking-wide text-[var(--gold)] sm:text-sm sm:leading-5">
+          তাফহীমুল কুরআন তাফসীরসহ
+        </p>
+        <h1 className="mt-1 text-[22px] font-bold leading-7 sm:text-[24px] sm:leading-8">
+          অর্থসহ কোরআন পড়ুন, অনুধাবন করুন
+        </h1>
+      </div>
 
-      {/* স্টিকি: বার আর সার্চ দুটোই উপরের সবুজ সেকশনে। নিচে স্ক্রল
-          করলে পুরো সেকশনটা বারের সমান উপরে স্লাইড করে — বার লুকিয়ে
-          যায়, সার্চ উপরে স্টিকি থেকেই যায়, তালিকা লাফ দেয় না
-          (জায়গাটা ফ্লোতেই থাকে)। উপরে ফিরলে বার আবার নামে।
-          সবুজ ব্যাকগ্রাউন্ডের স্পেস সব অবস্থায় সমান (৮px): সেকশনের
-          py-2, বার–সার্চের মাঝে mt-2, আর স্লাইড ঠিক উপরের প্যাডিং +
-          বারের সমান — তাই স্ক্রলে শুধু সার্চ থাকলেও তার উপরে ৮px,
-          নিচেও ৮px; নিচে বাড়তি ব্যাকগ্রাউন্ডের ফালি আর দেখা যায় না।
-          সেকশনটা ৬০px ক্লিয়ারেন্স ব্যান্ডের ঠিক নিচে স্টিকি হয় —
-          ব্যান্ডটা (z-40) স্লাইড করা বারটাকে ঢেকে রাখে, তাই বার আর
-          উঁকি দেয় না। */}
-      <div className="sticky z-30" style={{ top: 60 }}>
-        {/* সেফ-এরিয়ার ফালিটা স্লাইড করা সেকশনের উপরে থাকে, নইলে
-            লুকানো বারের তলাটা ওই জায়গায় উঁকি দেয়। */}
+      {/* স্টিকি: ট্যাব বার আর সার্চ অ্যাপ বারের ঠিক নিচে আটকে থাকে
+          (top: --qr-top-clear + 3.5rem); স্ক্রলে লুকায় না, দুটোই
+          সবসময় দেখা যায়। সেকশনটা পেজের রঙেই (bg) থাকে — সবুজ
+          সেকশন আর স্লাইড করে লুকানোর নিয়মটা তুলে দেওয়া হয়েছে। */}
+      <div className="sticky z-30" style={{ top: "calc(var(--qr-top-clear, 0px) + 3.5rem)" }}>
         <div
-          className="star-pattern bg-[var(--header)] motion-safe:transition-transform motion-safe:duration-300"
+          className="bg-[var(--bg)] motion-safe:transition-transform motion-safe:duration-300"
           style={{ transform: barsVisible ? undefined : `translateY(-${topBarH + 8}px)` }}
         >
           <div className="mx-auto max-w-3xl px-4 py-2 sm:px-6">
@@ -7431,7 +7423,7 @@ function HomeView({
             ref={topBarRef}
             inert={!barsVisible}
             aria-hidden={!barsVisible}
-            className={`grid grid-cols-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 ${barsVisible ? "shadow-sm" : ""}`}
+            className={`grid grid-cols-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-1 ${barsVisible ? "shadow-sm opacity-100" : "pointer-events-none opacity-0"}`}
             role="group"
             aria-label="সূরা ছাঁকুন ও সেটিংস"
           >
@@ -7500,7 +7492,7 @@ function HomeView({
             </button>
           </div>
           {/* সার্চও উপরের সবুজ সেকশনেই, বারের ঠিক নিচে */}
-          <div className="mt-2 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-0.5 shadow-md">
+          <div className="mt-2 flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface)] px-4 py-0.5">
             <span className="text-[var(--dim)]"><Icon d={I.search} size={19} /></span>
             <input
               value={query}
@@ -7545,7 +7537,7 @@ function HomeView({
         </div>
       </div>
 
-      <main className="mx-auto max-w-3xl px-4 pt-0.5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-0.5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
         {/* হোমে সরাসরি পুরো সূরার তালিকা */}
         <section aria-label="সূরার তালিকা">
           <div className="mt-1 space-y-2">
@@ -7743,12 +7735,11 @@ interface AudioState {
   panelOpen: boolean;
 }
 
-// Mini player bar, fixed just above the bottom nav (it drops to the
-// very bottom when the nav hides on scroll). Its bottom edge is the
-// nav's measured height (--qr-nav-h) when the nav shows, 0 when it
-// hides — the nav carries no pb-safe any more, so the bar sits flush
-// on the nav's top edge with no inset offset. All text uses theme
-// variables so it stays readable in dark mode.
+// Mini player bar, fixed just above the bottom nav. Its bottom edge is
+// the nav's measured height (--qr-bottom-nav-h) — the nav never hides
+// on scroll any more, so the bar sits flush on the nav's top edge
+// with no inset offset. All text uses theme variables so it stays
+// readable in dark mode.
 function AudioPlayerBar({
   audio,
   surahName,
@@ -7770,7 +7761,7 @@ function AudioPlayerBar({
     <div
       className="fixed inset-x-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
       style={{
-        bottom: navShown ? "calc(var(--qr-nav-h, 64px))" : "0px",
+        bottom: navShown ? "calc(var(--qr-bottom-nav-h, 64px))" : "0px",
       }}
       role="region"
       aria-label="তিলাওয়াতের প্লেয়ার"
@@ -8107,45 +8098,13 @@ export function App() {
   // itself with useSheetHistory where it is rendered).
   useSheetBackButton();
   useSheetHistory("settings-home", showSettings, () => setShowSettings(false));
-  // নিচে স্ক্রল করলে উপরের বার (ছাঁকনি + সেটিংস) আর নিচের বটম মেনু
-  // লুকিয়ে যায়, উপরে ফিরলেই আবার আসে; সূরা খোঁজার অংশটা স্টিকি
-  // থাকেই। রিডারের নিজের হেডার/বার আগের মতোই আলাদা চলে।
-  const [barsVisible, setBarsVisible] = useState(true);
-  const barsAnchorRef = useRef(0);
+  // উপরের বার (ছাঁকনি + সার্চ) আর নিচের বটম মেনু সবসময় দেখা যায় —
+  // স্ক্রলে লুকানোর নিয়মটা তুলে দেওয়া হয়েছে: লুকানো অবস্থায়
+  // পাঠকের ফোনে ট্যাব আর মেনু দুটোই নেই মনে হচ্ছিল, নিচে ফাঁকা
+  // ক্রিম ফালি থেকে যাচ্ছিল (2026-12-25, পঞ্চমবারের অভিযোগ)।
+  // BJI OMS-এর মতো দুটো বারই সবসময় জায়গায় থাকে।
+  const barsVisible = true;
   const appRootRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    setBarsVisible(true);
-    barsAnchorRef.current = 0;
-  }, [tab, openTarget]);
-  useEffect(() => {
-    if (openTarget !== null) return;
-    const onScroll = (e: Event) => {
-      const target = e.target;
-      let y: number;
-      if (target instanceof HTMLElement) {
-        // শুধু মূল স্ক্রলারটাই — শিটের ভেতরের স্ক্রলে বার নড়বে না।
-        if (appRootRef.current && !target.contains(appRootRef.current)) return;
-        y = target.scrollTop;
-      } else {
-        y = window.scrollY;
-      }
-      if (y <= 140) {
-        barsAnchorRef.current = y;
-        setBarsVisible(true);
-        return;
-      }
-      const delta = y - barsAnchorRef.current;
-      if (delta > 40) {
-        barsAnchorRef.current = y;
-        setBarsVisible(false);
-      } else if (delta < -24) {
-        barsAnchorRef.current = y;
-        setBarsVisible(true);
-      }
-    };
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
-    return () => window.removeEventListener("scroll", onScroll, { capture: true });
-  }, [openTarget]);
   const [localSettings, setLocalSettings] = useState<Settings | null>(null);
   const [localProgress, setLocalProgress] = useState<Record<number, number>>({});
 
@@ -9121,30 +9080,33 @@ export function App() {
     ? ({ ...colorPalette.vars, colorScheme: colorPalette.dark ? "dark" : "light" } as CSSProperties)
     : undefined;
 
-  // iPhone PWA safe areas follow the active theme: the page behind the
-  // app (html/body) and the theme-color meta track the theme's resolved
-  // --surface/--header, so the status-bar area and the home-indicator
-  // area render in the design's own colours instead of white/grey — the
-  // page behind the app is the menu (surface) colour, not the page
-  // background (--bg), so no cream/white strip can show below the
-  // bottom nav (25 Dec 2026, hosted fixes ported to the PWA; the nav
-  // itself carries no bottom padding any more since the second fix).
-  // Reads the resolved variables off the themed root, so any theme
-  // change — light ↔ dark, the system dark switch, a custom minimal
-  // colour — updates them too. The status-bar style follows the header
-  // colour (the header is what sits behind the status bar); the page
-  // colour-scheme follows the background colour.
+  // Keep the browser chrome and the space chrome the same colour as
+  // the page's top/bottom bars: the bars and the page behind them
+  // share one header colour (BJI OMS style), so the status bar and
+  // the area below the bottom nav never show a white/cream band.
+  // The space root (Muse shell) gets the same colour — it is the
+  // page behind the app there. Reads the resolved variables off
+  // the themed root, so any theme change — light ↔ dark, the
+  // system dark switch, a custom minimal colour — updates them too.
+  // The status-bar style follows the header colour (the header is
+  // what sits behind the status bar); the page colour-scheme
+  // follows the background colour.
   useLayoutEffect(() => {
     const root = appRootRef.current;
     if (!root) return;
     const apply = () => {
       const cs = getComputedStyle(root);
       const bg = (cs.getPropertyValue("--bg") || "#f6efdc").trim();
-      const surface = (cs.getPropertyValue("--surface") || "#fffdf4").trim();
       const header = (cs.getPropertyValue("--header") || "#07382a").trim();
-      document.documentElement.style.backgroundColor = surface;
-      document.body.style.backgroundColor = surface;
-      document.documentElement.style.colorScheme = cssColorIsDark(bg) ? "dark" : "light";
+      const spaceRoot = document.querySelector(
+        ".hatch-space-root[data-hatch-space-root]",
+      ) as HTMLElement | null;
+      document.documentElement.style.backgroundColor = header;
+      document.body.style.backgroundColor = header;
+      if (spaceRoot) spaceRoot.style.backgroundColor = header;
+      document.documentElement.style.colorScheme = cssColorIsDark(bg)
+        ? "dark"
+        : "light";
       let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (!meta) {
         meta = document.createElement("meta");
@@ -9313,11 +9275,13 @@ export function App() {
         <BottomNav
           tab={tab}
           onNavigate={navigate}
-          onOpenAudio={() => openAudioForSurah(merged.progress[0]?.surah ?? 1)}
+          audioPlaying={audio.status === "playing"}
           audioActive={audio.status !== "idle"}
+          onPlay={() => openAudioForSurah(merged.progress[0]?.surah ?? 1)}
           tikaCount={home.savedNotes.length}
           memorizeCount={home.memorize.length}
-          shown={barsVisible}
+          shown={barsVisible || showSettings}
+          elevated={showSettings}
         />
       </>
     );
@@ -9325,17 +9289,6 @@ export function App() {
 
   return (
     <div ref={appRootRef} className={`${themeClass} h-full`} style={themeStyle}>
-      {/* ৬০px ক্লিয়ারেন্স ব্যান্ড: ভিউপোর্টের একদম উপরে স্থির একটা
-          ফালি, হেডারের নিজের সবুজে (var(--header) — থিম অনুযায়ী)
-          ভরা। এর নিচে হেডার/শিরোনাম শুরু হয়, তাই শিরোনাম পুরোপুরি
-          স্ট্যাটাস বার / Dynamic Island আর শেলের ফ্রস্টেড টপ বারের
-          নিচে থাকে — উপরে কোনো ফাঁক বা অন্য রং দেখা যায় না। স্ক্রল
-          করলে স্লাইড করা ফিল্টার বারটাও এই ব্যান্ডের আড়ালে লুকায়
-          (ব্যান্ড z-40, স্টিকি সেকশন z-30), আর স্টিকি বারগুলো
-          ব্যান্ডের ঠিক নিচে (top: 60px) আটকে থাকে। শিট/ড্রপডাউন
-          (z-50) ব্যান্ডের উপরে আঁকা হয়, তাই ওদের নিজেদের হেডারে
-          একই ৬০px ক্লিয়ারেন্স দেওয়া আছে। */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-40 bg-[var(--header)]" style={{ height: 60 }} />
       {body}
       {/* তিলাওয়াতের অডিও এলিমেন্ট — একটাই, App-এর রুটে; ড্রাইভার
           effect (উপরে) এর src বদলায় আর চালায়। */}
@@ -9343,7 +9296,7 @@ export function App() {
       <AudioPlayerBar
         audio={audio}
         surahName={audioSurahName}
-        navShown={openTarget ? true : barsVisible}
+        navShown={openTarget !== null ? !settings.arabicOnly : true}
         onToggle={toggleAudioPlay}
         onExpand={() => setAudio((s) => ({ ...s, panelOpen: true }))}
         onClose={stopAudio}

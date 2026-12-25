@@ -73,6 +73,40 @@
   --space-accent: var(--accent);
 }
 
+/* Top/bottom clearance — the bars must sit fully INSIDE the area the
+   host leaves visible, flush against its edges (BJI OMS style):
+   - Inside the Muse iPhone shell the host's frosted top bar overlays
+     the page top and its tab bar overlays the page bottom. The host
+     reports those heights as --header-height / --bottom-padding
+     (the SDK pads .hatch-space-root by them). Ignoring them put the
+     title+tabs under the frosted gradient wash and the bottom nav
+     under the tab bar, leaving a cream strip (reader's screenshot,
+     2026-12-25, fifth report). So: header content starts below
+     max(status-bar inset, host header height); the bottom nav is
+     pinned at bottom: var(--qr-host-bottom), i.e. flush above the
+     host tab bar — and flush at the device edge (0) in the installed
+     PWA / browser, where there is no host bar.
+   - Phone widths keep a 60px floor (Dynamic Island zone) in case a
+     shell reports neither value; the header's solid colour fills
+     that band, no gradient. */
+:root {
+  --qr-host-bottom: var(--bottom-padding, 0px);
+  --qr-top-clear: max(
+    var(--twsa-safe-area-inset-top, 0px),
+    var(--header-height, 0px)
+  );
+}
+
+@media (max-width: 40rem) {
+  :root {
+    --qr-top-clear: max(
+      var(--twsa-safe-area-inset-top, 0px),
+      var(--header-height, 0px),
+      3.75rem
+    );
+  }
+}
+
 .qr-dark {
   color-scheme: dark;
   --bg: #061d16;
@@ -268,6 +302,12 @@
 :root {
   --font-bn: "Hind Siliguri", system-ui, sans-serif;
   --font-ar: "Amiri", "Traditional Arabic", serif;
+  /* নিচের মেইন মেনুর আসল উচ্চতা BottomNav মেপে বসায়; সেটিংস শিট
+     এই উচ্চতার উপরে শেষ হয় যাতে মেনু দেখা যায় ও চাপ দেওয়া যায়।
+     কোনো ফিক্সড হাইট ধরে নেওয়া হয় না — মাপার আগে ০। মেনুর নিচে
+     কোনো প্যাডিংও নেই (পাঠকের নির্দেশ, 2026-12-25): প্যাডিং
+     দিলেই লেবেলের নিচে ফাঁকা সাদা জায়গা থেকে যায়। */
+  --qr-bottom-nav-h: 0px;
 }
 .qr-bn-hind { --font-bn: "Hind Siliguri", system-ui, sans-serif; }
 .qr-bn-noto-sans { --font-bn: "Noto Sans Bengali", system-ui, sans-serif; }
@@ -290,14 +330,32 @@ body {
   font-family: var(--font-bn);
 }
 
-/* App height is the device's height (25 Dec 2026, second fix): html →
-   body → space root → .hatch-space-root → app root is a height: 100%
-   chain — no fixed height, no dvh anywhere. */
-body {
+html,
+body,
+div[data-generated-space-root] {
   height: 100%;
 }
-.hatch-space-root {
+
+/* The SDK sizes the space root with min-height: 100dvh and pads it
+   by the host's header height (top) and bottom inset
+   (max(--bottom-padding, safe-area)). Both left the app shorter
+   than the device / pushed it past the bottom edge, showing an
+   empty band below the menu. The app root is exactly the device
+   height instead: height: 100%, no bottom padding at all, and on
+   phone widths no top padding either (each view already clears
+   the status bar itself via --qr-top-clear). The menu sits flush
+   at the bottom edge; each view pads its own end by the measured
+   menu height so its last item stays visible above the menu. */
+div.hatch-space-root[data-hatch-space-root] {
   height: 100%;
+  min-height: 100%;
+  padding-bottom: 0;
+  background: var(--header);
+}
+@media (max-width: 40rem) {
+  div.hatch-space-root[data-hatch-space-root] {
+    padding-top: 0;
+  }
 }
 
 /* Page behind the app matches the menu (surface) colour, so no cream or
@@ -307,6 +365,26 @@ body {
 html,
 body {
   background-color: var(--surface);
+}
+
+/* BJI OMS-এর মতো উপরের বার আর নিচের মেনু: একই ফ্ল্যাট সলিড রঙ
+   (--header), কোনো প্যাটার্ন/গ্রেডিয়েন্ট/ছায়া নেই, শুধু এক লাইনের
+   হালকা ডিভাইডার। উপরের বার স্ক্রিনের একদম উপর থেকে (স্ট্যাটাস
+   বারের জায়গাসহ একই রঙ), নিচের মেনু একদম তলায় লাগানো। */
+.qr-appbar {
+  background-color: var(--header);
+  color: var(--on-header);
+  border-bottom: 1px solid color-mix(in srgb, var(--on-header) 14%, transparent);
+}
+.qr-bottombar {
+  background-color: var(--header);
+  color: var(--header-dim);
+  border-top: 1px solid color-mix(in srgb, var(--on-header) 14%, transparent);
+}
+/* নিচের মেনুতে সক্রিয় আইটেম: শুধু আইকনের পেছনে ছোট্ট পিল আর
+   সোনালি লেবেল (BJI OMS-এ সবুজ) — পুরো আইটেমে রঙের বাক্স নয়। */
+.qr-bottombar .qr-nav-pill {
+  background-color: color-mix(in srgb, var(--on-header) 13%, transparent);
 }
 
 .font-arabic {
