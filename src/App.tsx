@@ -1296,7 +1296,7 @@ function LoginSheet({
         className="absolute inset-0 bg-black/55"
         onClick={onClose}
       />
-      <div className="relative max-h-[88dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative max-h-[88%] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-[var(--surface)] p-5 pb-safe text-[var(--text)] shadow-2xl sm:rounded-3xl">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-bold">লগইন করে সিঙ্ক করুন</h2>
           <button
@@ -1524,14 +1524,14 @@ function SettingsSheet({
       el.removeEventListener("touchmove", cancel);
     };
   }, []);
-  // শিটটা নিচের মেইন মেনুর উপরে শেষ হয় (মেনুর উচ্চতা ৬৪px +
-  // সেফ-এরিয়া ইনসেট): সেটিংস খোলা অবস্থায়ও পড়ুন/টিকা/মুখস্ত/
+  // শিটটা নিচের মেইন মেনুর উপরে শেষ হয় (মেনুর মাপা উচ্চতা
+  // --qr-nav-h): সেটিংস খোলা অবস্থায়ও পড়ুন/টিকা/মুখস্ত/
   // শুনুন/আরও মেনু নিচে দেখা যায় আর চাপ দেওয়া যায়। মেনুতে
   // চাপ দিলে navigate() সেটিংস বন্ধ করে সেই ট্যাবে নিয়ে যায়।
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center sm:items-center"
-      style={{ bottom: "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))" }}
+      style={{ bottom: "calc(var(--qr-nav-h, 64px))" }}
       role="dialog"
       aria-modal="true"
       aria-label="পাঠের সেটিংস"
@@ -1546,7 +1546,7 @@ function SettingsSheet({
           h-full of this fixed overlay is the true height. The header's
           top padding is the 60px clearance band + 10px, same as the
           other headers. */}
-      <div className="relative flex h-full w-full max-w-lg flex-col bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:h-auto sm:max-h-[88dvh] sm:rounded-3xl">
+      <div className="relative flex h-full w-full max-w-lg flex-col bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:h-auto sm:max-h-[88%] sm:rounded-3xl">
         <div
           className="flex shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] px-5 pb-2.5"
           style={{ paddingTop: "calc(60px + 0.625rem)" }}
@@ -2112,7 +2112,7 @@ function NoteSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={`টিকা ${bn(note.noteNo)}`}>
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="relative flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[85%] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
         <div className="star-pattern rounded-t-3xl bg-[var(--header)] px-5 py-4 text-[var(--on-header)] sm:rounded-t-3xl">
           {/* Save icon beside the tika number only; the surah/ayah line
               below stands on its own, from the left edge. */}
@@ -2577,7 +2577,7 @@ function IntroSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={`সূরা ${bn(surah)} · ${surahName} পরিচিতি ও নাযিলের প্রেক্ষাপট`}>
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="relative flex max-h-[85dvh] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[85%] w-full max-w-lg flex-col rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
         <div className="star-pattern rounded-t-3xl bg-[var(--header)] px-5 py-4 text-[var(--on-header)] sm:rounded-t-3xl">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -2751,7 +2751,7 @@ function GoToSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="সূরা ও আয়াতে যান">
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[92%] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
         {/* Destination, in the same green header as the tika sheets: it
             follows the numbers below as they change, so the reader always
             sees which surah they are about to land in. */}
@@ -3015,7 +3015,7 @@ function PageGoSheet({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="মুসহাফের পৃষ্ঠায় যান">
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[92%] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
         <div className="star-pattern bg-[var(--header)] px-5 pb-4 pt-3 text-[var(--on-header)]">
           <div className="flex items-center justify-between">
             <p className="text-[13px] font-bold tracking-wide text-[var(--gold-bright)]">পৃষ্ঠায় যান</p>
@@ -3905,8 +3905,8 @@ function Reader({
     <div
       className={
         settings.arabicOnly
-          ? "flex h-dvh flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]"
-          : "min-h-dvh bg-[var(--bg)] text-[var(--text)]"
+          ? "flex h-full flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)]"
+          : "min-h-full bg-[var(--bg)] text-[var(--text)]"
       }
       style={{ paddingTop: 60 }}
     >
@@ -4025,8 +4025,8 @@ function Reader({
       {showSurahList ? (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="সূরা বাছুন">
           <button type="button" aria-label="সূরা তালিকা বন্ধ করুন" onClick={() => setShowSurahList(false)} className="absolute inset-0 bg-black/55" />
-          <div className="absolute inset-x-0 mx-auto max-w-3xl bg-[var(--surface)] text-[var(--text)] shadow-xl" style={{ top: 60 }}>
-            <div>
+          <div className="absolute inset-x-0 bottom-0 mx-auto flex max-w-3xl flex-col bg-[var(--surface)] text-[var(--text)] shadow-xl" style={{ top: 60 }}>
+            <div className="shrink-0">
               <div className="flex items-center justify-between border-b border-[var(--border)] px-3 py-1">
                 <p className="text-[15px] font-bold">সূরা বাছুন</p>
                 <button type="button" aria-label="বন্ধ করুন" onClick={() => setShowSurahList(false)} className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-[var(--dim)]">
@@ -4034,9 +4034,11 @@ function Reader({
                 </button>
               </div>
             </div>
-            {/* maxHeight as an inline style: app.css is pre-compiled and
-                has no max-h-[70dvh] utility. */}
-            <div ref={surahListRef} className="overflow-y-auto pb-safe" style={{ maxHeight: "70dvh" }} role="listbox" aria-label="সব সূরা">
+            {/* No fixed/dvh height here (25 Dec 2026, second fix): the
+                panel spans top:60 to the viewport bottom and the list
+                takes the rest as flex-1, so its height is the device's
+                height on any device — no assumed value. */}
+            <div ref={surahListRef} className="min-h-0 flex-1 overflow-y-auto pb-safe" role="listbox" aria-label="সব সূরা">
               {surahs.map((s) => {
                 const isCurrent = s.number === surah.number;
                 return (
@@ -4064,11 +4066,13 @@ function Reader({
       ) : null}
 
       {/* Bottom padding so the fixed main-menu bar at the bottom never
-          covers the end of the surah: exactly the nav height (64px)
-          plus the safe-area inset the nav's pb-safe adds, plus a 12px
-          gap. A fixed pb-28 left a wide empty band on screens with a
-          small reserve, and too little clearance when the reserve is
-          large. */}
+          covers the end of the surah: the nav's measured height
+          (--qr-nav-h, published by BottomNav from its real
+          offsetHeight) plus a 12px gap. No assumed 76px, no
+          safe-area inset — the nav carries no pb-safe any more, so
+          its height is just its content. A fixed pb-28 left a wide
+          empty band on screens with a small reserve, and too little
+          clearance when the reserve is large. */}
       <main
         className={
           settings.arabicOnly
@@ -4078,7 +4082,7 @@ function Reader({
         style={
           settings.arabicOnly
             ? undefined
-            : { paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }
+            : { paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }
         }
       >
         {!settings.arabicOnly && banner && (
@@ -4810,6 +4814,24 @@ function BottomNav({
     setBarWidth(el.clientWidth);
     return () => observer.disconnect();
   }, []);
+  // মেনুর উচ্চতা মাপা হয়, ধরে নেওয়া হয় না (২৫ ডিসেম্বর ২০২৬,
+  // দ্বিতীয় ফিক্স): নেভের আসল offsetHeight --qr-nav-h ভ্যারিয়েবলে
+  // লেখা হয়, আর কনটেন্টের নিচের ফাঁকা (মেইন, শিট, প্লেয়ার বার)
+  // সেই মাপা উচ্চতা দিয়েই হিসাব হয় — ৭৬px/৬৪px ধরে নেওয়া নয়।
+  // নেভে pb-safe নেই বলে মাপা উচ্চতায় ইনসেট ধরা থাকে না।
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const publish = () => {
+      document.documentElement.style.setProperty("--qr-nav-h", `${el.offsetHeight}px`);
+    };
+    publish();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(publish);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const slots = Math.max(3, Math.floor(barWidth / 76));
   const overflow = items.length > slots;
   const visible = overflow ? items.slice(0, Math.max(2, slots - 1)) : items;
@@ -4841,20 +4863,20 @@ function BottomNav({
           className="fixed inset-0 z-30 bg-black/35"
         />
       )}
-      {/* নিচের একদম কিনারায় লাগানো, ব্যাকগ্রাউন্ড সেফ-এরিয়া
-          পর্যন্ত টানা (pb-safe): ফোনের হোম-ইন্ডিকেটর জায়গাটুকুও
-          নেভের রঙে ভরে, নিচে আর ক্রিম ফালি থাকে না। ২৫ ডিসেম্বর
-          ২০২৬-এর সিদ্ধান্ত — BJI OMS-এর মতো। (২২ ডিসেম্বরে এই
-          প্যাডিং বাদ দেওয়া হয়েছিল, কারণ হোস্টেড অ্যাপের ওয়েবভিউ
-          ফোনের নিচের মেনুর উপরেই শেষ হতো; GitHub Pages PWA-তে
-          ভিউপোর্ট একদম নিচ পর্যন্ত যায়, তাই এখানে pb-safe লাগে।)
-          Hide slide is a plain translate-y-full: with bottom 0 it
-          clears the viewport exactly. */}
+      {/* নিচের একদম কিনারায় লাগানো, নিচে কোনো প্যাডিং নেই
+          (২৫ ডিসেম্বর ২০২৬, দ্বিতীয় ফিক্স — ব্যবহারকারীর নির্দেশ:
+          বটমে কোনো ফিক্সড প্যাডিং থাকবে না; আগে এখানে pb-safe
+          ছিল, সেটা তুলে দেওয়া হয়েছে, কারণ হোস্টেড অ্যাপে সেফ-এরিয়া
+          প্যাডিং দুইবার হিসাব হচ্ছিল। অ্যাপের হাইট ডিভাইসের হাইটের
+          ১০০%, তাই মেনু সরাসরি স্ক্রিনের তলায় বসে। Hide slide is
+          a plain translate-y-full: with bottom 0 it clears the
+          viewport exactly. */}
       <nav
+        ref={navRef}
         inert={!shown}
         aria-hidden={!shown}
         className={
-          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
+          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
             shown ? "translate-y-0" : "pointer-events-none translate-y-full"
           }`
         }
@@ -5147,14 +5169,14 @@ function OfflineView({
   );
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="অফলাইন ডাউনলোড"
         subtitle="সবগুলো সূরা একসাথে, অথবা একটা একটা করে ডিভাইসে নামিয়ে রাখুন — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         <section
           aria-label="অফলাইন ডাউনলোডের অবস্থা"
           className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5443,14 +5465,14 @@ function TajweedView({
 }) {
   const set2 = colorSet === "set2";
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="তাজভীদ"
         subtitle="পড়ার সময় আরবি হরফে যে রঙগুলো দেখা যায়, কোন রঙে কোন নিয়ম — আর প্রতিটি হরফ মুখের কোথা থেকে বের হয় (মাখরাজ)।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         <section
           aria-label="তাজভীদ রঙের সেট বেছে নিন"
           className="mb-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5757,14 +5779,14 @@ function TikaView({
   };
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="সেভ করা টিকা"
         subtitle="যে টিকা পড়ছিলেন তা এখানে থাকবে — শেষ পড়া টিকা আর নিজে সেভ করা টিকাগুলো, টপিক অনুযায়ী সাজানো যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         {home.lastNote && (
           <section aria-label="শেষ পড়া টিকা" className="mb-6">
             <LastNoteCard
@@ -6031,14 +6053,14 @@ function MemorizeView({
     "h-16 w-full rounded-2xl border border-[var(--border)] bg-[var(--bg)] text-center text-[30px] font-bold leading-none text-[var(--text)] outline-none focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/25";
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="মুখস্ত"
         subtitle="হেফজ কুরআনের পৃষ্ঠার মতো সাজানো — আয়াত লুকিয়ে নিজে নিজে যাচাই করুন, ট্যাপ করলেই আবার দেখা যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         {home.memorize.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[var(--surface)] px-3.5 py-1.5 text-sm font-bold shadow-sm">
@@ -6789,14 +6811,14 @@ function CategoriesView({
   };
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       <ViewHeader
         title="টপিকস"
         subtitle="সেভ করা টিকা আর মুখস্ত আয়াত নিজের মতো করে ভাগ করে রাখুন — যেমন দোয়া, আকীদা, পরিবার।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         <section aria-label="নতুন টপিক বানান" className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 shadow-sm">
           <h2 className="font-bold">নতুন টপিক বানান</h2>
           <form
@@ -7335,7 +7357,7 @@ function HomeView({
   }
 
   return (
-    <div className="min-h-dvh bg-[var(--bg)] text-[var(--text)]">
+    <div className="min-h-full bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--header)" />
       {/* উপরের টাইটেল আগের মতোই — বড় শিরোনাম আর আইকন; সাবটাইটেল লেখাটা নেই।
           শুধু বাড়তি জিনিস ছোট: হলুদ অফলাইন পিল এখন প্রথম লাইনের
@@ -7523,7 +7545,7 @@ function HomeView({
         </div>
       </div>
 
-      <main className="mx-auto max-w-3xl px-4 pt-0.5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
+      <main className="mx-auto max-w-3xl px-4 pt-0.5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-nav-h, 64px) + 12px)" }}>
         {/* হোমে সরাসরি পুরো সূরার তালিকা */}
         <section aria-label="সূরার তালিকা">
           <div className="mt-1 space-y-2">
@@ -7723,11 +7745,10 @@ interface AudioState {
 
 // Mini player bar, fixed just above the bottom nav (it drops to the
 // very bottom when the nav hides on scroll). Its bottom edge is the
-// nav height (64px) plus the safe-area inset when the nav shows, 0
-// when it hides — the nav's pb-safe makes it taller by the inset, so
-// the bar offsets by the same inset and always sits flush on the
-// nav's top edge. All text uses theme variables so it stays readable
-// in dark mode.
+// nav's measured height (--qr-nav-h) when the nav shows, 0 when it
+// hides — the nav carries no pb-safe any more, so the bar sits flush
+// on the nav's top edge with no inset offset. All text uses theme
+// variables so it stays readable in dark mode.
 function AudioPlayerBar({
   audio,
   surahName,
@@ -7749,7 +7770,7 @@ function AudioPlayerBar({
     <div
       className="fixed inset-x-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
       style={{
-        bottom: navShown ? "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))" : "0px",
+        bottom: navShown ? "calc(var(--qr-nav-h, 64px))" : "0px",
       }}
       role="region"
       aria-label="তিলাওয়াতের প্লেয়ার"
@@ -7855,7 +7876,7 @@ function AudioPlayerPanel({
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="তিলাওয়াতের প্লেয়ার">
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
-      <div className="relative flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
+      <div className="relative flex max-h-[92%] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl bg-[var(--surface)] text-[var(--text)] shadow-2xl sm:rounded-3xl">
         <div className="star-pattern shrink-0 bg-[var(--header)] px-5 py-3.5 text-[var(--on-header)]">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -9106,13 +9127,13 @@ export function App() {
   // area render in the design's own colours instead of white/grey — the
   // page behind the app is the menu (surface) colour, not the page
   // background (--bg), so no cream/white strip can show below the
-  // bottom nav (25 Dec 2026, hosted fix ported to the PWA; the nav
-  // itself keeps its pb-safe home-indicator padding here). Reads the
-  // resolved variables off the themed root, so any theme change — light
-  // ↔ dark, the system dark switch, a custom minimal colour — updates
-  // them too. The status-bar style follows the header colour (the
-  // header is what sits behind the status bar); the page colour-scheme
-  // follows the background colour.
+  // bottom nav (25 Dec 2026, hosted fixes ported to the PWA; the nav
+  // itself carries no bottom padding any more since the second fix).
+  // Reads the resolved variables off the themed root, so any theme
+  // change — light ↔ dark, the system dark switch, a custom minimal
+  // colour — updates them too. The status-bar style follows the header
+  // colour (the header is what sits behind the status bar); the page
+  // colour-scheme follows the background colour.
   useLayoutEffect(() => {
     const root = appRootRef.current;
     if (!root) return;
@@ -9150,14 +9171,14 @@ export function App() {
   let body: ReactNode;
   if (homeQuery.isPending && !home) {
     body = (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-[var(--bg)] px-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center gap-4 bg-[var(--bg)] px-6 text-center">
         <img src="./tafhim-bangla-logo-512.png" alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
         <p className="font-semibold text-[var(--dim)]">Tafhim Bangla লোড হচ্ছে…</p>
       </div>
     );
   } else if (homeQuery.isError && !home) {
     body = (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[var(--bg)] px-6 text-center">
+      <div className="flex min-h-full flex-col items-center justify-center gap-3 bg-[var(--bg)] px-6 text-center">
         <img src="./tafhim-bangla-logo-512.png" alt="" className="h-24 w-24 rounded-3xl shadow-lg" />
         <p className="text-lg font-bold">লোড করা যায়নি</p>
         <p className="max-w-sm text-[var(--dim)]">
@@ -9303,7 +9324,7 @@ export function App() {
   }
 
   return (
-    <div ref={appRootRef} className={themeClass} style={themeStyle}>
+    <div ref={appRootRef} className={`${themeClass} h-full`} style={themeStyle}>
       {/* ৬০px ক্লিয়ারেন্স ব্যান্ড: ভিউপোর্টের একদম উপরে স্থির একটা
           ফালি, হেডারের নিজের সবুজে (var(--header) — থিম অনুযায়ী)
           ভরা। এর নিচে হেডার/শিরোনাম শুরু হয়, তাই শিরোনাম পুরোপুরি

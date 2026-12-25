@@ -290,10 +290,20 @@ body {
   font-family: var(--font-bn);
 }
 
+/* App height is the device's height (25 Dec 2026, second fix): html →
+   body → space root → .hatch-space-root → app root is a height: 100%
+   chain — no fixed height, no dvh anywhere. */
+body {
+  height: 100%;
+}
+.hatch-space-root {
+  height: 100%;
+}
+
 /* Page behind the app matches the menu (surface) colour, so no cream or
-   white strip can show below the bottom nav (25 Dec 2026, hosted fix
-   ported to the PWA — the nav itself keeps its pb-safe home-indicator
-   padding here). */
+   white strip can show below the bottom nav (25 Dec 2026, hosted fixes
+   ported to the PWA — the nav itself carries no bottom padding any more
+   since the second fix). */
 html,
 body {
   background-color: var(--surface);
