@@ -9102,8 +9102,12 @@ export function App() {
 
   // iPhone PWA safe areas follow the active theme: the page behind the
   // app (html/body) and the theme-color meta track the theme's resolved
-  // --bg/--header, so the status-bar area and the home-indicator area
-  // render in the design's own colours instead of white/grey. Reads the
+  // --surface/--header, so the status-bar area and the home-indicator
+  // area render in the design's own colours instead of white/grey — the
+  // page behind the app is the menu (surface) colour, not the page
+  // background (--bg), so no cream/white strip can show below the
+  // bottom nav (25 Dec 2026, hosted fix ported to the PWA; the nav
+  // itself keeps its pb-safe home-indicator padding here). Reads the
   // resolved variables off the themed root, so any theme change — light
   // ↔ dark, the system dark switch, a custom minimal colour — updates
   // them too. The status-bar style follows the header colour (the
@@ -9115,9 +9119,10 @@ export function App() {
     const apply = () => {
       const cs = getComputedStyle(root);
       const bg = (cs.getPropertyValue("--bg") || "#f6efdc").trim();
+      const surface = (cs.getPropertyValue("--surface") || "#fffdf4").trim();
       const header = (cs.getPropertyValue("--header") || "#07382a").trim();
-      document.documentElement.style.backgroundColor = bg;
-      document.body.style.backgroundColor = bg;
+      document.documentElement.style.backgroundColor = surface;
+      document.body.style.backgroundColor = surface;
       document.documentElement.style.colorScheme = cssColorIsDark(bg) ? "dark" : "light";
       let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
       if (!meta) {

@@ -290,6 +290,15 @@ body {
   font-family: var(--font-bn);
 }
 
+/* Page behind the app matches the menu (surface) colour, so no cream or
+   white strip can show below the bottom nav (25 Dec 2026, hosted fix
+   ported to the PWA — the nav itself keeps its pb-safe home-indicator
+   padding here). */
+html,
+body {
+  background-color: var(--surface);
+}
+
 .font-arabic {
   font-family: var(--font-ar);
 }
