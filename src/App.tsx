@@ -1524,8 +1524,18 @@ function SettingsSheet({
       el.removeEventListener("touchmove", cancel);
     };
   }, []);
+  // শিটটা নিচের মেইন মেনুর উপরে শেষ হয় (মেনুর উচ্চতা ৬৪px +
+  // সেফ-এরিয়া ইনসেট): সেটিংস খোলা অবস্থায়ও পড়ুন/টিকা/মুখস্ত/
+  // শুনুন/আরও মেনু নিচে দেখা যায় আর চাপ দেওয়া যায়। মেনুতে
+  // চাপ দিলে navigate() সেটিংস বন্ধ করে সেই ট্যাবে নিয়ে যায়।
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center sm:items-center" role="dialog" aria-modal="true" aria-label="পাঠের সেটিংস">
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center sm:items-center"
+      style={{ bottom: "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))" }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="পাঠের সেটিংস"
+    >
       <button type="button" aria-label="বাইরে ট্যাপ করে বন্ধ করুন" className="absolute inset-0 bg-black/55" onClick={onClose} />
       {/* Header sits ABOVE the scrolling body (flex column), never sticky
           inside it: on iPhone the old sticky header hid under the status
@@ -4055,9 +4065,10 @@ function Reader({
 
       {/* Bottom padding so the fixed main-menu bar at the bottom never
           covers the end of the surah: exactly the nav height (64px)
-          plus the shell bottom-bar reserve, plus a 12px gap. A fixed
-          pb-28 left a wide empty band on screens with a small reserve,
-          and too little clearance when the reserve is large. */}
+          plus the safe-area inset the nav's pb-safe adds, plus a 12px
+          gap. A fixed pb-28 left a wide empty band on screens with a
+          small reserve, and too little clearance when the reserve is
+          large. */}
       <main
         className={
           settings.arabicOnly
@@ -4067,7 +4078,7 @@ function Reader({
         style={
           settings.arabicOnly
             ? undefined
-            : { paddingBottom: "76px" }
+            : { paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }
         }
       >
         {!settings.arabicOnly && banner && (
@@ -4830,21 +4841,20 @@ function BottomNav({
           className="fixed inset-0 z-30 bg-black/35"
         />
       )}
-      {/* Flush with the page's bottom edge: no safe-area bottom
-          padding on the nav and no host bottom-padding reserve — that
-          padding is exactly what lifted the bar a second time and
-          left the blank beige strip below the labels (the webview
-          already ends above the phone's bottom menu, so bottom: 0
-          sits the bar directly on it). The audit may flag the
-          buttons as possibly occluded by the phone's bottom bar, but
-          the padding it suggests is what Tarik rejected — keep it
-          off. Hide slide is a plain translate-y-full: with bottom 0
-          it clears the viewport exactly. */}
+      {/* নিচের একদম কিনারায় লাগানো, ব্যাকগ্রাউন্ড সেফ-এরিয়া
+          পর্যন্ত টানা (pb-safe): ফোনের হোম-ইন্ডিকেটর জায়গাটুকুও
+          নেভের রঙে ভরে, নিচে আর ক্রিম ফালি থাকে না। ২৫ ডিসেম্বর
+          ২০২৬-এর সিদ্ধান্ত — BJI OMS-এর মতো। (২২ ডিসেম্বরে এই
+          প্যাডিং বাদ দেওয়া হয়েছিল, কারণ হোস্টেড অ্যাপের ওয়েবভিউ
+          ফোনের নিচের মেনুর উপরেই শেষ হতো; GitHub Pages PWA-তে
+          ভিউপোর্ট একদম নিচ পর্যন্ত যায়, তাই এখানে pb-safe লাগে।)
+          Hide slide is a plain translate-y-full: with bottom 0 it
+          clears the viewport exactly. */}
       <nav
         inert={!shown}
         aria-hidden={!shown}
         className={
-          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
+          `fixed inset-x-0 bottom-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] pb-safe shadow-[0_-4px_20px_rgba(0,0,0,0.12)] motion-safe:transition-transform motion-safe:duration-300 ${
             shown ? "translate-y-0" : "pointer-events-none translate-y-full"
           }`
         }
@@ -5144,7 +5154,7 @@ function OfflineView({
         subtitle="সবগুলো সূরা একসাথে, অথবা একটা একটা করে ডিভাইসে নামিয়ে রাখুন — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         <section
           aria-label="অফলাইন ডাউনলোডের অবস্থা"
           className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5440,7 +5450,7 @@ function TajweedView({
         subtitle="পড়ার সময় আরবি হরফে যে রঙগুলো দেখা যায়, কোন রঙে কোন নিয়ম — আর প্রতিটি হরফ মুখের কোথা থেকে বের হয় (মাখরাজ)।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         <section
           aria-label="তাজভীদ রঙের সেট বেছে নিন"
           className="mb-4 rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-5 shadow-sm"
@@ -5754,7 +5764,7 @@ function TikaView({
         subtitle="যে টিকা পড়ছিলেন তা এখানে থাকবে — শেষ পড়া টিকা আর নিজে সেভ করা টিকাগুলো, টপিক অনুযায়ী সাজানো যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         {home.lastNote && (
           <section aria-label="শেষ পড়া টিকা" className="mb-6">
             <LastNoteCard
@@ -6028,7 +6038,7 @@ function MemorizeView({
         subtitle="হেফজ কুরআনের পৃষ্ঠার মতো সাজানো — আয়াত লুকিয়ে নিজে নিজে যাচাই করুন, ট্যাপ করলেই আবার দেখা যাবে।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         {home.memorize.length > 0 && (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-[var(--surface)] px-3.5 py-1.5 text-sm font-bold shadow-sm">
@@ -6786,7 +6796,7 @@ function CategoriesView({
         subtitle="সেভ করা টিকা আর মুখস্ত আয়াত নিজের মতো করে ভাগ করে রাখুন — যেমন দোয়া, আকীদা, পরিবার।"
         onOpenSettings={onOpenSettings}
       />
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         <section aria-label="নতুন টপিক বানান" className="rounded-3xl border border-[var(--border)] bg-[var(--surface)] px-5 py-4 shadow-sm">
           <h2 className="font-bold">নতুন টপিক বানান</h2>
           <form
@@ -7278,11 +7288,15 @@ function HomeView({
     );
   });
 
-  // শেষ-পড়া ক্রম: সবচেয়ে শেষে পড়া সূরা সবার উপরে, তারপর আগের
-  // পড়াগুলো শেষ-পড়ার ক্রমে, শেষে না-পড়াগুলো সিরিয়াল ক্রমে।
-  // সময়টা progress.updatedAt থেকে (server: সংখ্যা epoch ms, local:
-  // ISO স্ট্রিং — দুটোই বোঝা হয়)। টীকা পড়ে ফিরলেও lastNote-এর
-  // updatedAt সেই সূরাকে উপরে তোলে। ফিল্টার আর সার্চেও একই ক্রম।
+  // শেষ-পড়া ক্রম — শুধু ‘চলছে’ ট্যাবে: সবচেয়ে শেষে পড়া সূরা
+  // সবার উপরে, তারপর আগের পড়াগুলো শেষ-পড়ার ক্রমে। ‘সব সূরা’,
+  // ‘শেষ’ আর ‘শুরু হয়নি’ ট্যাবে সিরিয়াল সবসময় ১–১১৪, কখনো
+  // বদলায় না (২৫ ডিসেম্বর ২০২৬-এর সিদ্ধান্ত — ২২ ডিসেম্বরের
+  // ‘সবচেয়ে শেষে পড়া সূরা সবার উপরে’ নিয়মটা মূল লিস্টে আর
+  // নেই)। সময়টা progress.updatedAt থেকে (server: সংখ্যা epoch
+  // ms, local: ISO স্ট্রিং — দুটোই বোঝা হয়)। টীকা পড়ে ফিরলেও
+  // lastNote-এর updatedAt সেই সূরাকে ‘চলছে’-তে উপরে তোলে।
+  // সার্চের ফলাফল যে ট্যাবের, সেই ট্যাবের ক্রমই মানে।
   const lastReadAt = useMemo(() => {
     const map = new Map<number, number>();
     const toMs = (v: unknown) => (typeof v === "number" ? v : Date.parse(String(v)) || 0);
@@ -7299,11 +7313,13 @@ function HomeView({
   }, [home.progress, home.lastNote]);
 
   const ordered = [...filtered].sort((a, b) => {
-    const ta = lastReadAt.get(a.number) ?? 0;
-    const tb = lastReadAt.get(b.number) ?? 0;
-    if (ta > 0 && tb > 0) return tb - ta;
-    if (ta > 0) return -1;
-    if (tb > 0) return 1;
+    if (filter === "reading") {
+      const ta = lastReadAt.get(a.number) ?? 0;
+      const tb = lastReadAt.get(b.number) ?? 0;
+      if (ta > 0 && tb > 0) return tb - ta;
+      if (ta > 0) return -1;
+      if (tb > 0) return 1;
+    }
     return a.number - b.number;
   });
 
@@ -7507,7 +7523,7 @@ function HomeView({
         </div>
       </div>
 
-      <main className="mx-auto max-w-3xl px-4 pb-4 pt-0.5 sm:px-6">
+      <main className="mx-auto max-w-3xl px-4 pt-0.5 sm:px-6" style={{ paddingBottom: "calc(76px + var(--twsa-safe-area-inset-bottom, 0px))" }}>
         {/* হোমে সরাসরি পুরো সূরার তালিকা */}
         <section aria-label="সূরার তালিকা">
           <div className="mt-1 space-y-2">
@@ -7608,8 +7624,8 @@ const DEFAULT_SETTINGS: Settings = {
   tajweed: true,
   tajweedColorSet: "set1",
   topBarLabels: true,
-  bengaliFont: "hind",
-  arabicFont: "amiri",
+  bengaliFont: "anek",
+  arabicFont: "scheherazade",
   reciter: 7,
   wordHighlight: true,
 };
@@ -7623,6 +7639,15 @@ function mergeSettings(saved: Partial<Settings> | null | undefined): Settings {
   if (!isHexColor(merged.minimalColor)) merged.minimalColor = DEFAULT_MINIMAL_COLOR;
   if (!RECITER_IDS.has(merged.reciter)) merged.reciter = 7;
   if (typeof merged.wordHighlight !== "boolean") merged.wordHighlight = true;
+  // ২৫ ডিসেম্বর ২০২৬: ডিফল্ট ফন্ট বদলেছে — বাংলা হিন্দ শিলিগুড়ি
+  // → আনেক বাংলা, আরবি আমিরি → শেহেরাজাদ। পুরোনো সেভ করা ফন্ট
+  // পছন্দ একবার নতুন ডিফল্টে ফিরবে; এরপর বদলালে সেটাই থাকবে
+  // (fontDefaultsVersion চিহ্নটা সেভ হয়ে যায়)।
+  if (merged.fontDefaultsVersion !== 2) {
+    merged.bengaliFont = "anek";
+    merged.arabicFont = "scheherazade";
+    merged.fontDefaultsVersion = 2;
+  }
   return merged;
 }
 
@@ -7698,10 +7723,11 @@ interface AudioState {
 
 // Mini player bar, fixed just above the bottom nav (it drops to the
 // very bottom when the nav hides on scroll). Its bottom edge is the
-// nav height (64px) when the nav shows, 0 when it hides — no host
-// bottom-padding reserve, so it always sits flush on the nav's top
-// edge. All text uses theme variables so it stays readable in dark
-// mode.
+// nav height (64px) plus the safe-area inset when the nav shows, 0
+// when it hides — the nav's pb-safe makes it taller by the inset, so
+// the bar offsets by the same inset and always sits flush on the
+// nav's top edge. All text uses theme variables so it stays readable
+// in dark mode.
 function AudioPlayerBar({
   audio,
   surahName,
@@ -7723,7 +7749,7 @@ function AudioPlayerBar({
     <div
       className="fixed inset-x-0 z-40 border-t border-[var(--border)] bg-[var(--surface)] shadow-[0_-2px_12px_rgba(0,0,0,0.08)]"
       style={{
-        bottom: navShown ? "64px" : "0px",
+        bottom: navShown ? "calc(64px + var(--twsa-safe-area-inset-bottom, 0px))" : "0px",
       }}
       role="region"
       aria-label="তিলাওয়াতের প্লেয়ার"
@@ -8899,7 +8925,10 @@ export function App() {
     });
     window.scrollTo({ top: 0 });
   }, []);
+  // মেনুতে চাপ দিলে সেটিংস খোলা থাকলেও তা বন্ধ হয়ে সেই ট্যাবে যায়
+  // (সেটিংস শিট মেনুর উপরে শেষ হয়, তাই মেনু চাপ দেওয়া যায়)।
   const navigate = useCallback((next: Tab) => {
+    setShowSettings(false);
     setTab(next);
     window.scrollTo({ top: 0 });
   }, []);

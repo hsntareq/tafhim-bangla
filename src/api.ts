@@ -96,6 +96,9 @@ export interface Settings {
   topBarLabels: boolean;
   bengaliFont: string;
   arabicFont: string;
+  // ডিফল্ট ফন্ট বদলের এককালীন মাইগ্রেশন চিহ্ন (২৫ ডিসেম্বর ২০২৬) —
+  // mergeSettings-এ দেখুন। পুরোনো সেভ করা সেটিংসে থাকে না।
+  fontDefaultsVersion?: number;
   // তিলাওয়াতের কারি — Quran.com recitation id (৭ = মিশারি রাশিদ
   // আল-আফাসি, ডিফল্ট)। পুরোনো সেভ করা সেটিংসে না থাকলে ৭ ধরা হয়।
   reciter: number;
@@ -206,8 +209,8 @@ export const DEFAULT_SETTINGS: Settings = {
   tajweed: true,
   tajweedColorSet: "set1",
   topBarLabels: true,
-  bengaliFont: "hind",
-  arabicFont: "amiri",
+  bengaliFont: "anek",
+  arabicFont: "scheherazade",
 };
 
 export type ApiResponse<Api, Action extends keyof Api> = Awaited<
