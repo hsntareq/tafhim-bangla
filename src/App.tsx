@@ -16,6 +16,11 @@ import {
   signOutUser,
   useFirebaseViewer as useSpaceViewer,
 } from "./firebase";
+// Real same-origin manifest file (bundled as an asset), not a blob:
+// Chrome only offers desktop install for a manifest it can fetch,
+// with a start_url/scope that resolve against the manifest's own URL
+// (assets/ -> ../ is the app root) and fetchable 192/512 icons.
+import manifestUrl from "./assets/manifest.webmanifest";
 import {
 MAKHRAJ_EXAMPLES,
 TAJWEED_EXAMPLES,
@@ -47,9 +52,13 @@ import {
   downloadSurahOffline,
   getOfflineSurah,
   listOfflineMeta,
-  putOfflineSurah,
+  mergeOfflineSurah,
+  requestPersistentStorage,
+  tafsirIsComplete,
   type OfflineMeta,
+  type OfflinePagesData,
   type OfflineTajweedData,
+  type OfflineWordsData,
 } from "./offlineDb";
 
 type Home = ApiResponse<typeof api, "getHome">;
@@ -104,7 +113,7 @@ function setCacheScope(scope: string, isOwner: boolean): void {
   cacheScope = scope;
   cacheScopeIsOwner = isOwner;
 }
-const PERSONAL_KEYS = ["home", "places", "pending", "pendingClears", "pendingOps", "settings"];
+const PERSONAL_KEYS = ["home", "places", "covered", "pending", "pendingClears", "pendingOps", "settings"];
 function isPersonalKey(key: string): boolean {
   return PERSONAL_KEYS.includes(key) || key.startsWith("noteScroll:");
 }
@@ -159,6 +168,36 @@ function markDownloaded(number: number, on: boolean): void {
     ? [...new Set([...list, number])].sort((a, b) => a - b)
     : list.filter((n) => n !== number);
   cacheSet("downloaded", next);
+  // Home/reader/offline views listen so auto-downloaded surahs show
+  // their অফলাইনে আছে mark without a reload.
+  try {
+    window.dispatchEvent(new CustomEvent("qr-downloaded", { detail: { number, on } }));
+  } catch {
+    // Non-browser context; the mirror is still saved.
+  }
+}
+
+/** Background auto-download pause flag (device-level, like downloads). */
+const AUTO_DOWNLOAD_PAUSED_KEY = "qr1:autoDownloadPaused";
+function autoDownloadPaused(): boolean {
+  try {
+    return localStorage.getItem(AUTO_DOWNLOAD_PAUSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+function setAutoDownloadPaused(paused: boolean): void {
+  try {
+    if (paused) localStorage.setItem(AUTO_DOWNLOAD_PAUSED_KEY, "1");
+    else localStorage.removeItem(AUTO_DOWNLOAD_PAUSED_KEY);
+  } catch {
+    // Best-effort.
+  }
+  try {
+    window.dispatchEvent(new CustomEvent("qr-auto-download", { detail: { paused } }));
+  } catch {
+    // Ignore.
+  }
 }
 
 /**
@@ -172,15 +211,111 @@ async function loadOfflineMeta(): Promise<OfflineMeta[]> {
   for (const n of cacheGet<number[]>("downloaded") ?? []) {
     if (have.has(n)) continue;
     const surah = cacheGet<SurahData>(`surah:${n}`);
-    const tafsir = cacheGet<TafsirData>(`tafsir:${n}`);
-    const tajweed = cacheGet<OfflineTajweedData>(`tajweed:${n}`);
-    if (surah && tafsir && tajweed) {
-      await putOfflineSurah({ number: n, surah, tafsir, tajweed });
-    }
+    if (!surah) continue;
+    // Even a partial set moves over; the background downloader
+    // completes whatever is missing or stale.
+    await mergeOfflineSurah({
+      number: n,
+      surah,
+      tafsir: cacheGet<TafsirData>(`tafsir:${n}`),
+      tajweed: cacheGet<OfflineTajweedData>(`tajweed:${n}`),
+      words: cacheGet<OfflineWordsData>(`words:${n}`),
+      pages: cacheGet<OfflinePagesData>(`pages:${n}`),
+    });
   }
   metas = await listOfflineMeta();
   cacheSet("downloaded", metas.map((m) => m.number));
   return metas;
+}
+
+// ---------- Offline-first surah data ----------
+// Every surah opened is saved on the device (IndexedDB) automatically,
+// so it reopens seamlessly offline. These loaders are the one path
+// reader / tika references / memorize / topics all share: device copy
+// first, network only for what is missing or known-stale, and whatever
+// the network returns is merged back into the device copy.
+async function fetchSurahData(surah: number): Promise<SurahData> {
+  const offline = await getOfflineSurah(surah);
+  if (offline) return offline.surah;
+  try {
+    const data = await api.getSurah({ surah });
+    cacheSet(`surah:${surah}`, data);
+    void mergeOfflineSurah({ number: surah, surah: data }).then((meta) => {
+      if (meta) markDownloaded(surah, true);
+    });
+    return data;
+  } catch (e) {
+    const cached = cacheGet<SurahData>(`surah:${surah}`);
+    if (cached) return cached;
+    throw e;
+  }
+}
+
+async function fetchTafsirData(surah: number): Promise<TafsirData> {
+  const offline = await getOfflineSurah(surah);
+  // A complete device tafsir opens with no network. An incomplete one
+  // (empty translations / missing tika — সূরা ৬০/৬১ were saved that
+  // way) is refetched while online so a better copy reaches this
+  // device; offline it is still shown as-is.
+  if (offline?.tafsir && tafsirIsComplete(offline.tafsir)) return offline.tafsir;
+  try {
+    const data = await api.getTafsir({ surah });
+    cacheSet(`tafsir:${surah}`, data);
+    void mergeOfflineSurah({ number: surah, tafsir: data }).then((meta) => {
+      if (meta) markDownloaded(surah, true);
+    });
+    return data;
+  } catch (e) {
+    if (offline?.tafsir) return offline.tafsir;
+    const cached = cacheGet<TafsirData>(`tafsir:${surah}`);
+    if (cached) return cached;
+    throw e;
+  }
+}
+
+async function fetchTajweedData(surah: number): Promise<OfflineTajweedData> {
+  const offline = await getOfflineSurah(surah);
+  if (offline?.tajweed) return offline.tajweed;
+  try {
+    const data = await api.getTajweed({ surah });
+    cacheSet(`tajweed:${surah}`, data);
+    void mergeOfflineSurah({ number: surah, tajweed: data });
+    return data;
+  } catch (e) {
+    const cached = cacheGet<OfflineTajweedData>(`tajweed:${surah}`);
+    if (cached) return cached;
+    throw e;
+  }
+}
+
+async function fetchWordsData(surah: number): Promise<OfflineWordsData> {
+  const offline = await getOfflineSurah(surah);
+  if (offline?.words) return offline.words;
+  try {
+    const data = await api.getWordMeanings({ surah });
+    cacheSet(`words:${surah}`, data);
+    void mergeOfflineSurah({ number: surah, words: data });
+    return data;
+  } catch (e) {
+    const cached = cacheGet<OfflineWordsData>(`words:${surah}`);
+    if (cached) return cached;
+    throw e;
+  }
+}
+
+async function fetchPagesData(surah: number): Promise<OfflinePagesData> {
+  const offline = await getOfflineSurah(surah);
+  if (offline?.pages) return offline.pages;
+  try {
+    const data = await api.getMushafPages({ surah });
+    cacheSet(`pages:${surah}`, data);
+    void mergeOfflineSurah({ number: surah, pages: data });
+    return data;
+  } catch (e) {
+    const cached = cacheGet<OfflinePagesData>(`pages:${surah}`);
+    if (cached) return cached;
+    throw e;
+  }
 }
 
 interface PendingPlace {
@@ -207,7 +342,16 @@ interface PendingOp {
 function queueOp(action: string, args: unknown): void {
   const queue = cacheGet<PendingOp[]>("pendingOps") ?? [];
   // Settings are a full snapshot each time; only the newest needs syncing.
-  const kept = action === "saveSettings" ? queue.filter((q) => q.action !== "saveSettings") : queue;
+  let kept = action === "saveSettings" ? queue.filter((q) => q.action !== "saveSettings") : queue;
+  if (action === "setCovered") {
+    // One queued cover per surah — the NEWEST one. A force tap after
+    // scrolling back moves the cover back, so an older queued forward
+    // cover must never overwrite it when the queue finally syncs.
+    const a = args as { surah?: number; ayah?: number };
+    kept = kept.filter(
+      (q) => !(q.action === "setCovered" && (q.args as { surah?: number })?.surah === a.surah),
+    );
+  }
   cacheSet("pendingOps", [...kept, { action, args }]);
 }
 /** How many local changes are still waiting to sync online. */
@@ -369,6 +513,38 @@ function mirrorPlace(surah: number, ayah: number): void {
 function mirroredPlace(surah: number): number | null {
   const mirror = cacheGet<Record<string, number>>("places") ?? {};
   return mirror[String(surah)] ?? null;
+}
+
+// কভার mirror — how far the reader has covered in each surah. Same
+// nature as the last-read mirror above: reading forward advances both
+// together; scrolling back moves only last-read, and the cover moves
+// back only on a force tap of its tag. Each entry carries when it was
+// set, so a newer forced-back cover on this device is never undone by
+// an older home value (and vice versa). Older mirrors stored a
+// bare ayah number — read as timestamp 0.
+type CoveredMirrorEntry = number | { ayah: number; at: number };
+function coveredMirror(): Record<string, CoveredMirrorEntry> {
+  return cacheGet<Record<string, CoveredMirrorEntry>>("covered") ?? {};
+}
+function mirrorCovered(surah: number, ayah: number, at: number = Date.now()): void {
+  const mirror = coveredMirror();
+  mirror[String(surah)] = { ayah, at };
+  cacheSet("covered", mirror);
+}
+function mirroredCovered(surah: number): number | null {
+  const entry = coveredMirror()[String(surah)];
+  if (entry === undefined) return null;
+  return typeof entry === "number" ? entry : entry.ayah;
+}
+function mirroredCoveredAt(surah: number): number {
+  const entry = coveredMirror()[String(surah)];
+  if (entry === undefined || typeof entry === "number") return 0;
+  return entry.at ?? 0;
+}
+function clearMirroredCovered(surah: number): void {
+  const mirror = coveredMirror();
+  delete mirror[String(surah)];
+  cacheSet("covered", mirror);
 }
 
 // Is a computed CSS colour dark? Handles the rgb()/rgba() strings
@@ -659,30 +835,21 @@ interface InstallPromptEvent extends Event {
 function useInstallPrompt() {
   const [deferred, setDeferred] = useState<InstallPromptEvent | null>(null);
   useEffect(() => {
-    // Web app manifest so the reader is installable where the browser
-    // supports it (standalone display, green/gold theme, app icons).
+    // Installable PWA (desktop Chrome/Edge included): link the real
+    // bundled manifest file. The old blob-URL manifest could never
+    // install — its start_url/scope resolved against the blob, and
+    // Chrome does not offer install for a manifest it cannot fetch
+    // from the origin. Icons inside the manifest are the bundled
+    // logo PNGs at the app root (see manifest.webmanifest).
+    // Favicon + iOS home-screen icon already live in index.html.
     try {
-      const manifest = {
-        name: "Tafhim Bangla — তাফহীমুল কুরআন তাফসীরসহ",
-        short_name: "Tafhim Bangla",
-        lang: "bn",
-        display: "standalone",
-        background_color: "#07382a",
-        theme_color: "#07382a",
-        start_url: ".",
-        scope: ".",
-        icons: [
-          { src: new URL("./tafhim-bangla-logo-192.png", document.baseURI).href, sizes: "192x192", type: "image/png", purpose: "any" },
-          { src: new URL("./tafhim-bangla-logo-512.png", document.baseURI).href, sizes: "512x512", type: "image/png", purpose: "any" },
-        ],
-      };
-      const url = URL.createObjectURL(
-        new Blob([JSON.stringify(manifest)], { type: "application/manifest+json" }),
-      );
-      const link = document.createElement("link");
-      link.rel = "manifest";
-      link.href = url;
-      document.head.appendChild(link);
+      if (!document.querySelector('link[rel="manifest"]')) {
+        const link = document.createElement("link");
+        link.rel = "manifest";
+        link.href = new URL(manifestUrl, document.baseURI).href;
+        document.head.appendChild(link);
+      }
+      requestPersistentStorage();
     } catch {
       // Manifest is progressive enhancement only.
     }
@@ -1939,6 +2106,24 @@ function SettingsSheet({
 
         {/* উপরের বারের লেবেলের লেখা শো/হাইড — আইকন সবসময় থাকে,
             বন্ধ করলে শুধু লেখাগুলো হাইড হয়ে বারটা ছোট হয়ে যায়। */}
+        <p className="mb-2 mt-5 text-sm font-semibold text-[var(--dim)]">স্ক্রিন</p>
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3">
+          <span>
+            <span className="block font-semibold">স্ক্রিন অন রাখুন</span>
+            <span className="block text-sm text-[var(--dim)]">
+              চালু থাকলে অ্যাপ খোলা থাকা অবস্থায় স্ক্রিন ডিম হবে না, লকও হবে না —
+              পড়তে পড়তে স্ক্রিন বন্ধ হয়ে যাবে না।
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            className="h-6 w-6 shrink-0 accent-[var(--accent)]"
+            checked={settings.keepScreenOn}
+            onChange={(e) => onChange({ keepScreenOn: e.target.checked })}
+            aria-label="স্ক্রিন অন রাখুন"
+          />
+        </label>
+
         <p className="mb-2 mt-5 text-sm font-semibold text-[var(--dim)]">উপরের বার</p>
         <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-[var(--border)] px-4 py-3">
           <span>
@@ -2327,19 +2512,7 @@ function TikaTextWithRefs({
 function RefAyahPanel({ surah, ayah }: { surah: number; ayah: number }) {
   const q = useQuery({
     queryKey: ["surah", surah],
-    queryFn: async (): Promise<SurahData> => {
-      const offline = await getOfflineSurah(surah);
-      if (offline) return offline.surah;
-      try {
-        const data = await api.getSurah({ surah });
-        cacheSet(`surah:${surah}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<SurahData>(`surah:${surah}`);
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchSurahData(surah),
     placeholderData: () => cacheGet<SurahData>(`surah:${surah}`) ?? undefined,
     staleTime: Infinity,
   });
@@ -2383,19 +2556,7 @@ function RefTikaPanel({
 }) {
   const q = useQuery({
     queryKey: ["tafsir", surah],
-    queryFn: async (): Promise<TafsirData> => {
-      const offline = await getOfflineSurah(surah);
-      if (offline) return offline.tafsir;
-      try {
-        const data = await api.getTafsir({ surah });
-        cacheSet(`tafsir:${surah}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<TafsirData>(`tafsir:${surah}`);
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchTafsirData(surah),
     placeholderData: () => cacheGet<TafsirData>(`tafsir:${surah}`) ?? undefined,
     staleTime: Infinity,
     retry: 1,
@@ -3114,6 +3275,8 @@ function Reader({
   surahs,
   initialAyah,
   initialNote,
+  initialCovered,
+  initialCoveredAt,
   settings,
   sync,
   savedNotes,
@@ -3128,6 +3291,7 @@ function Reader({
   onBack,
   onOpenSurah,
   onPlaceSaved,
+  onCoverSaved,
   onToggleSaveNote,
   onToggleMemorize,
   onNoteRead,
@@ -3143,6 +3307,14 @@ function Reader({
   surahs: SurahMeta[];
   initialAyah?: number | null;
   initialNote?: { ayah: number; noteNo: number } | null;
+  // কভার — how far the reader has covered in this surah. Same nature
+  // as the automatic last-read place: reading forward advances both;
+  // scrolling back moves only last-read, and only a force tap on the
+  // cover tag moves the cover back. initialCoveredAt says when the
+  // home value was set, so the newer of it and the on-device
+  // mirror wins.
+  initialCovered: number | null;
+  initialCoveredAt: number | null;
   settings: Settings;
   sync: SyncInfo;
   savedNotes: SavedNote[];
@@ -3169,6 +3341,7 @@ function Reader({
     mode?: "tafsir" | "hifz",
     page?: number,
   ) => void;
+  onCoverSaved: (surah: number, ayah: number, at: number) => void;
   onToggleSaveNote: (note: NoteTarget, saved: boolean) => void;
   onToggleMemorize: (surah: number, ayah: number, present: boolean) => void;
   onNoteRead: (note: NoteTarget) => void;
@@ -3217,6 +3390,30 @@ function Reader({
     () => (cacheGet<number[]>("downloaded") ?? []).includes(surah.number),
   );
 
+  // কভার: how far reading has covered. The NEWEST known value wins
+  // (home payload vs on-device mirror, by timestamp) — not the
+  // furthest, because a force tap may legitimately have moved it back.
+  const [coveredAyah, setCoveredAyah] = useState<number | null>(() => {
+    const mirror = mirroredCovered(surah.number);
+    const mirrorAt = mirroredCoveredAt(surah.number);
+    const homeAt = initialCoveredAt ?? 0;
+    if (mirror !== null && mirrorAt >= homeAt) return mirror;
+    return initialCovered ?? mirror;
+  });
+  const coveredRef = useRef<number | null>(null);
+  coveredRef.current = coveredAyah;
+  const pendingCoverRef = useRef<number | null>(null);
+
+  // Auto-save / background download may land this surah while reading.
+  useEffect(() => {
+    const onDownloaded = (e: Event) => {
+      const detail = (e as CustomEvent<{ number: number; on: boolean }>).detail;
+      if (detail?.number === surah.number) setDownloaded(detail.on);
+    };
+    window.addEventListener("qr-downloaded", onDownloaded);
+    return () => window.removeEventListener("qr-downloaded", onDownloaded);
+  }, [surah.number]);
+
   const userScrolledRef = useRef(false);
   const programmaticRef = useRef(false);
   const resumedRef = useRef(false);
@@ -3229,39 +3426,14 @@ function Reader({
 
   const surahQuery = useQuery({
     queryKey: ["surah", surah.number],
-    queryFn: async (): Promise<SurahData> => {
-      // A downloaded surah opens straight from IndexedDB, no network.
-      const offline = await getOfflineSurah(surah.number);
-      if (offline) return offline.surah;
-      try {
-        const data = await api.getSurah({ surah: surah.number });
-        cacheSet(`surah:${surah.number}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<SurahData>(`surah:${surah.number}`);
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchSurahData(surah.number),
     placeholderData: () => cacheGet<SurahData>(`surah:${surah.number}`) ?? undefined,
     staleTime: Infinity,
   });
 
   const tafsirQuery = useQuery({
     queryKey: ["tafsir", surah.number],
-    queryFn: async (): Promise<TafsirData> => {
-      const offline = await getOfflineSurah(surah.number);
-      if (offline) return offline.tafsir;
-      try {
-        const data = await api.getTafsir({ surah: surah.number });
-        cacheSet(`tafsir:${surah.number}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<TafsirData>(`tafsir:${surah.number}`);
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchTafsirData(surah.number),
     placeholderData: () => cacheGet<TafsirData>(`tafsir:${surah.number}`) ?? undefined,
     staleTime: Infinity,
     retry: 1,
@@ -3270,21 +3442,7 @@ function Reader({
   const tajweedQuery = useQuery({
     queryKey: ["tajweed", surah.number],
     enabled: settings.tajweed,
-    queryFn: async () => {
-      const offline = await getOfflineSurah(surah.number);
-      if (offline) return offline.tajweed;
-      try {
-        const data = await api.getTajweed({ surah: surah.number });
-        cacheSet(`tajweed:${surah.number}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<{ ayahs: Array<{ number: number; text: string }> }>(
-          `tajweed:${surah.number}`,
-        );
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchTajweedData(surah.number),
     placeholderData: () =>
       cacheGet<{ ayahs: Array<{ number: number; text: string }> }>(`tajweed:${surah.number}`) ??
       undefined,
@@ -3300,19 +3458,7 @@ function Reader({
   const wordsQuery = useQuery({
     queryKey: ["word-meanings", surah.number],
     enabled: !settings.arabicOnly,
-    queryFn: async () => {
-      try {
-        const data = await api.getWordMeanings({ surah: surah.number });
-        cacheSet(`words:${surah.number}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<{ ayahs: Array<{ number: number; words: WordMeaning[] }> }>(
-          `words:${surah.number}`,
-        );
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchWordsData(surah.number),
     staleTime: Infinity,
     retry: 1,
   });
@@ -3325,19 +3471,7 @@ function Reader({
   const pagesQuery = useQuery({
     queryKey: ["mushaf-pages", surah.number],
     enabled: settings.arabicOnly,
-    queryFn: async () => {
-      try {
-        const data = await api.getMushafPages({ surah: surah.number });
-        cacheSet(`pages:${surah.number}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<{ ayahs: Array<{ number: number; page: number; juz: number }> }>(
-          `pages:${surah.number}`,
-        );
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchPagesData(surah.number),
     placeholderData: () =>
       cacheGet<{ ayahs: Array<{ number: number; page: number; juz: number }> }>(
         `pages:${surah.number}`,
@@ -3379,6 +3513,41 @@ function Reader({
       ),
     [tafsir],
   );
+
+  // সূরা খুললেই ডিভাইসে অটোমেটিক সেভ: যা যা লোড হয়েছে (আরবি +
+  // অনুবাদ, তাফসীর/টিকা, তাজভীদ, শব্দার্থ, মুসহাফ পৃষ্ঠা) সব IndexedDB-তে
+  // মার্জ হয়ে যায়, যাতে পরের বার ইন্টারনেট ছাড়াই seamlessly খোলে।
+  // বাকি অংশ ব্যাকগ্রাউন্ড ডাউনলোডার পূরণ করে দেয়।
+  const autoSavedRef = useRef("");
+  useEffect(() => {
+    if (!data) return;
+    const signature = [
+      surah.number,
+      tafsirQuery.data ? (tafsirIsComplete(tafsirQuery.data) ? "T" : "t") : "-",
+      tajweedQuery.data ? "j" : "-",
+      wordsQuery.data ? "w" : "-",
+      pagesQuery.data ? "p" : "-",
+    ].join(":");
+    if (autoSavedRef.current === signature) return;
+    autoSavedRef.current = signature;
+    void mergeOfflineSurah({
+      number: surah.number,
+      surah: data,
+      tafsir: tafsirQuery.data ?? null,
+      tajweed: tajweedQuery.data ?? null,
+      words: wordsQuery.data ?? null,
+      pages: pagesQuery.data ?? null,
+    }).then((meta) => {
+      if (meta) markDownloaded(surah.number, true);
+    });
+  }, [
+    data,
+    surah.number,
+    tafsirQuery.data,
+    tajweedQuery.data,
+    wordsQuery.data,
+    pagesQuery.data,
+  ]);
 
   // Browser back closes the open sheet/panel instead of leaving the app
   // (see useSheetHistory). Each entry mirrors one rendered sheet below;
@@ -3433,6 +3602,26 @@ function Reader({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [noteIndex, surah.number]);
 
+  // কভার বসানো: state + on-device mirror + home, exactly at this
+  // ayah (either direction). Never touches the last-read place.
+  const applyCover = useCallback(
+    (ayah: number, at: number = Date.now()) => {
+      setCoveredAyah(ayah);
+      coveredRef.current = ayah;
+      mirrorCovered(surah.number, ayah, at);
+      onCoverSaved(surah.number, ayah, at);
+    },
+    [surah.number, onCoverSaved],
+  );
+  const syncCover = useCallback(
+    (ayah: number) => {
+      api.setCovered({ surah: surah.number, ayah }).catch(() => {
+        queueOp("setCovered", { surah: surah.number, ayah });
+      });
+    },
+    [surah.number],
+  );
+
   // Save the current place: tafsir mode records the ayah number, Hifz
   // mode records the mushaf page (+ its first ayah). Both go through
   // the same local-first path — on-device mirror first, Firestore when
@@ -3448,6 +3637,14 @@ function Reader({
         : null;
       mirrorPlace(surah.number, ayah);
       onPlaceSaved(surah.number, ayah, undefined, hifz ? "hifz" : "tafsir", page ?? undefined);
+      // Reading forward advances the cover with the last-read place;
+      // moving back (or jumping back) leaves the cover where it is.
+      const prevPlace = savedAyahRef.current;
+      if (ayah > (prevPlace ?? 0) && ayah > (coveredRef.current ?? 0)) {
+        applyCover(ayah);
+        syncCover(ayah);
+        pendingCoverRef.current = null;
+      }
       if (explicit) {
         setToast(`জায়গা সংরক্ষিত · ${surah.bengaliName || surah.englishName} আয়াত ${bn(ayah)}`);
         window.setTimeout(() => setToast(null), 2600);
@@ -3460,7 +3657,62 @@ function Reader({
         queuePlace({ surah: surah.number, ayah, page: page ?? undefined });
       });
     },
-    [surah, onPlaceSaved, settings.arabicOnly, pageByAyah, mushafGroups],
+    [surah, onPlaceSaved, settings.arabicOnly, pageByAyah, mushafGroups, applyCover, syncCover],
+  );
+
+  // Cover re-sync: the surah payload carries this account's cover
+  // (Firestore). The newer of it and the on-device mirror wins — a
+  // forced-back cover on another device is adopted exactly, and a
+  // newer forced-back cover on this device that never synced is
+  // pushed up.
+  const coverResyncedRef = useRef(false);
+  useEffect(() => {
+    const serverCovered = data?.coveredAyah ?? null;
+    if (serverCovered === null || serverCovered <= 0) return;
+    const serverAt = data?.coveredUpdatedAt ?? 0;
+    const localAt = mirroredCoveredAt(surah.number);
+    if (serverAt > localAt) {
+      // Newer cover from the account (maybe forced back on another
+      // device): adopt it exactly, even if it is behind ours.
+      applyCover(serverCovered, serverAt);
+    } else if (
+      localAt > serverAt &&
+      coveredRef.current !== null &&
+      coveredRef.current !== serverCovered &&
+      !coverResyncedRef.current
+    ) {
+      // This device forced the cover (e.g. back) while offline and it
+      // never reached the server: push the newer local value up.
+      coverResyncedRef.current = true;
+      syncCover(coveredRef.current);
+    }
+  }, [data, surah.number, applyCover, syncCover]);
+
+  // ডানদিকের ট্যাগ (কভার): সামনে পড়তে পড়তে কভার নিজে নিজেই
+  // লাস্ট-রিডের সাথে এগোয়; পেছনে স্ক্রল করলে শুধু লাস্ট-রিড বদলায়,
+  // কভার বদলায় না। পেছনে এসে এই ট্যাগে ফোর্স করে ট্যাপ করলেই
+  // কেবল কভারটা ওই আয়াতে সরে আসে — লাস্ট-রিড তখনো একই থাকে,
+  // ট্যাপে লাস্ট-রিড কোনোভাবেই বদলায় না।
+  const setCover = useCallback(
+    (ayah: number, message?: string) => {
+      if (ayah === coveredRef.current) {
+        setToast(`কভার এখানেই আছে · আয়াত ${bn(ayah)} পর্যন্ত পড়েছেন`);
+        window.setTimeout(() => setToast(null), 3000);
+        return;
+      }
+      const forcedBack = coveredRef.current !== null && ayah < coveredRef.current;
+      pendingCoverRef.current = null;
+      applyCover(ayah);
+      syncCover(ayah);
+      setToast(
+        message ??
+          (forcedBack
+            ? `কভার আয়াত ${bn(ayah)} পর্যন্ত করা হয়েছে`
+            : `কভার সেভ হয়েছে · আয়াত ${bn(ayah)} পর্যন্ত পড়েছেন`),
+      );
+      window.setTimeout(() => setToast(null), 3000);
+    },
+    [applyCover, syncCover],
   );
 
   // Initial saved place: server value, with the on-phone mirror winning if
@@ -3504,8 +3756,8 @@ function Reader({
           ? savedPlace && savedPlace !== initialAyah
             ? `খুঁজে পাওয়া আয়াত ${bn(initialAyah)} দেখানো হচ্ছে · যেখানে থেমেছেন আয়াত ${bn(savedPlace)}`
             : `খুঁজে পাওয়া আয়াত ${bn(initialAyah)}`
-          : place >= surah.ayahCount
-            ? `এই সূরা শেষ করেছেন — শেষ আয়াত ${bn(place)} থেকে দেখানো হচ্ছে`
+          : (coveredRef.current ?? 0) >= surah.ayahCount
+            ? `এই সূরা শেষ করেছেন — আয়াত ${bn(place)} থেকে দেখানো হচ্ছে`
             : `যেখানে থেমেছিলেন সেখান থেকে — আয়াত ${bn(place)}`,
       );
     }
@@ -3541,12 +3793,22 @@ function Reader({
       setSavedAyah(active);
       mirrorPlace(surah.number, active);
       onPlaceSaved(surah.number, active, undefined, "tafsir");
+      // সামনে গেলে কভারও লাস্ট-রিডের সাথে এগোবে; পেছনে গেলে শুধু
+      // লাস্ট-রিড বদলাবে, কভার আগের জায়গাতেই থাকবে।
+      if (active > (savedAyahRef.current ?? 0) && active > (coveredRef.current ?? 0)) {
+        applyCover(active);
+        pendingCoverRef.current = active;
+      }
       pendingAyahRef.current = active;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = window.setTimeout(() => {
         if (pendingAyahRef.current !== null) {
           persistPlace(pendingAyahRef.current);
           pendingAyahRef.current = null;
+        }
+        if (pendingCoverRef.current !== null) {
+          syncCover(pendingCoverRef.current);
+          pendingCoverRef.current = null;
         }
       }, 900);
     };
@@ -3569,7 +3831,7 @@ function Reader({
       window.removeEventListener("resize", onScroll);
       if (raf) cancelAnimationFrame(raf);
     };
-  }, [data, persistPlace, surah.number, onPlaceSaved]);
+  }, [data, persistPlace, surah.number, onPlaceSaved, applyCover, syncCover]);
 
   useEffect(() => {
     const mark = () => {
@@ -3583,6 +3845,10 @@ function Reader({
         persistPlace(pendingAyahRef.current);
         pendingAyahRef.current = null;
       }
+      if (pendingCoverRef.current !== null) {
+        syncCover(pendingCoverRef.current);
+        pendingCoverRef.current = null;
+      }
     };
     const onVis = () => {
       if (document.visibilityState === "hidden") flush();
@@ -3595,7 +3861,7 @@ function Reader({
       document.removeEventListener("visibilitychange", onVis);
       flush();
     };
-  }, [persistPlace]);
+  }, [persistPlace, syncCover]);
 
   // The sticky header stays visible while reading — scrolling down no
   // longer slides it away, so the surah name, ayah pill and settings
@@ -3836,6 +4102,12 @@ function Reader({
     const mirror = cacheGet<Record<string, number>>("places") ?? {};
     delete mirror[String(surah.number)];
     cacheSet("places", mirror);
+    // শুরু থেকে মানে কভারও নতুন করে। শুধু উপরে স্ক্রল করলে কভার
+    // পেছায় না — পেছাতে হলে কভার ট্যাগে ফোর্স করে ট্যাপ করতে হয়।
+    pendingCoverRef.current = null;
+    clearMirroredCovered(surah.number);
+    setCoveredAyah(null);
+    coveredRef.current = null;
     setSavedAyah(null);
     setBanner(null);
     onPlaceSaved(surah.number, 0);
@@ -3845,10 +4117,14 @@ function Reader({
 
   const downloadOffline = async () => {
     try {
-      await downloadSurahOffline(surah.number);
+      const meta = await downloadSurahOffline(surah.number);
       markDownloaded(surah.number, true);
       setDownloaded(true);
-      setToast("অফলাইনে সংরক্ষিত — ইন্টারনেট ছাড়াই পড়া যাবে");
+      setToast(
+        meta.complete
+          ? "অফলাইনে সংরক্ষিত — ইন্টারনেট ছাড়াই পড়া যাবে"
+          : "যতটা এসেছে সেভ হয়েছে — বাকিটা পেছনে নিজে নিজে নেমে যাবে",
+      );
     } catch {
       setToast("ডাউনলোড হয়নি — ইন্টারনেট সংযোগ দেখুন");
     }
@@ -4002,8 +4278,15 @@ function Reader({
             </button>
           </div>
         </div>
-        <div className="h-[3px] bg-black/25" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label="সূরায় অগ্রগতি">
+        <div className="relative h-[3px] bg-black/25" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100} aria-label={`সূরায় অগ্রগতি${coveredAyah ? `, কভার আয়াত ${bn(coveredAyah)} পর্যন্ত` : ""}`}>
           <div className="h-full bg-[var(--gold-bright)] transition-all duration-300" style={{ width: `${progressPct}%` }} />
+          {coveredAyah ? (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 h-full w-[3px] bg-[var(--on-header)]"
+              style={{ left: `calc(${Math.round((coveredAyah / surah.ayahCount) * 100)}% - 1px)` }}
+            />
+          ) : null}
         </div>
       </header>
 
@@ -4170,6 +4453,19 @@ function Reader({
                     <Icon d={I.pin} size={15} /> {bn(savedAyah)}
                   </button>
                 )}
+                {coveredAyah ? (
+                  <button
+                    type="button"
+                    onClick={() => scrollToAyah(coveredAyah)}
+                    className="-my-1 flex min-h-0 shrink-0 items-center gap-0.5 rounded-full px-1 py-1 font-bold text-[var(--gold-bright)]"
+                    aria-label={`কভার আয়াত ${bn(coveredAyah)} পর্যন্ত — সেখানে যেতে ট্যাপ করুন`}
+                  >
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                      <path d={I.bookmark} />
+                    </svg>
+                    কভার {bn(coveredAyah)}
+                  </button>
+                ) : null}
               </div>
             </div>
             )}
@@ -4372,6 +4668,26 @@ function Reader({
               </div>
             ) : (
             <div>
+            {!settings.arabicOnly &&
+              settings.translation === "tafhim" &&
+              !tafsir &&
+              !tafsirQuery.isError && (
+                <p className="mb-4 text-sm font-semibold text-[var(--dim)]" role="status">
+                  তাফহীমুল কুরআনের অনুবাদ ও টিকা লোড হচ্ছে — ততক্ষণ বাংলা অনুবাদ দেখানো হচ্ছে।
+                </p>
+              )}
+            {!settings.arabicOnly && tafsirQuery.isError && settings.translation === "tafhim" && (
+              <p className="mb-4 text-sm font-semibold text-[var(--dim)]" role="status">
+                তাফসীর লোড হয়নি — বাংলা অনুবাদ দেখানো হচ্ছে।{" "}
+                <button
+                  type="button"
+                  className="font-bold text-[var(--accent)] underline"
+                  onClick={() => void tafsirQuery.refetch()}
+                >
+                  আবার চেষ্টা করুন
+                </button>
+              </p>
+            )}
               {data.ayahs.map((ayah) => {
                 const t = tafsirByAyah.get(ayah.number);
                 const isSaved = savedAyah === ayah.number;
@@ -4437,20 +4753,36 @@ function Reader({
                         <Icon d={I.grad} size={13} />
                         {memorizeCovering(ayah.number) !== undefined ? "মুখস্ত ✓" : "মুখস্ত +"}
                       </button>
+                      {/* ডানদিকের ট্যাগ = কভার। সামনে পড়লে কভার
+                          লাস্ট-রিডের সাথে নিজে নিজেই এগোয়; পেছনে
+                          গেলে শুধু লাস্ট-রিড বদলায়। এই ট্যাগে
+                          ফোর্স করে ট্যাপ করলেই কেবল কভার ওই
+                          আয়াতে সরে — লাস্ট-রিড বদলায় না। কভারের
+                          আয়াতে ভরা সোনালি, কভারের আগের আয়াতে ✓,
+                          পরের আয়াতে খালি ট্যাগ। */}
                       <button
                         type="button"
                         aria-label={
-                          isSaved
-                            ? `আয়াত ${bn(ayah.number)} যেখানে থেমেছেন`
-                            : `আয়াত ${bn(ayah.number)}-কে থামার জায়গা হিসেবে রাখুন`
+                          coveredAyah === ayah.number
+                            ? `কভার আয়াত ${bn(ayah.number)} পর্যন্ত আছে`
+                            : coveredAyah !== null && ayah.number < coveredAyah
+                              ? `কভার আয়াত ${bn(coveredAyah)} পর্যন্ত — ট্যাপ করলে কভার আয়াত ${bn(ayah.number)} পর্যন্ত সরে আসবে, শেষ পড়ার জায়গা বদলাবে না`
+                              : `আয়াত ${bn(ayah.number)} পর্যন্ত কভার করুন`
                         }
-                        aria-pressed={isSaved}
-                        onClick={() => persistPlace(ayah.number, true)}
-                        className={`min-h-0 rounded-full p-1.5 ${isSaved ? "text-[var(--gold)]" : "text-[var(--dim)]"}`}
+                        aria-pressed={coveredAyah !== null && ayah.number <= coveredAyah}
+                        onClick={() => setCover(ayah.number)}
+                        className={`flex min-h-0 shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[12px] leading-4 font-bold ${
+                          coveredAyah === ayah.number
+                            ? "bg-[var(--gold-bright)] text-[var(--on-gold)]"
+                            : coveredAyah !== null && ayah.number < coveredAyah
+                              ? "border border-[var(--gold-bright)] text-[var(--gold)]"
+                              : "border border-[var(--border)] text-[var(--dim)]"
+                        }`}
                       >
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill={isSaved ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill={coveredAyah !== null && ayah.number <= coveredAyah ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
                           <path d={I.bookmark} />
                         </svg>
+                        {coveredAyah !== null && ayah.number <= coveredAyah ? "কভার ✓" : "কভার"}
                       </button>
                       {/* এই আয়াতটা শুধু শুনুন — বাজছে থাকলে থামান। */}
                       <button
@@ -4504,10 +4836,13 @@ function Reader({
                       {settings.translation === "tafhim" &&
                         (t?.translation ? (
                           <TafhimTranslation text={t.translation} onNote={(n) => openNote(ayah.number, n)} />
-                        ) : tafsirQuery.isError ? (
-                          <p className="text-[17px] leading-8">{ayah.bengali}</p>
                         ) : (
-                          <p className="text-[var(--dim)]">অনুবাদ লোড হচ্ছে…</p>
+                          // তাফহীম অনুবাদ আসার আগ পর্যন্ত (বা কোনো
+                          // আয়াতে অনুবাদ খালি থাকলে) বাংলা অনুবাদটাই
+                          // তাৎক্ষণিক দেখায় — বড় সূরায় "অনুবাদ লোড
+                          // হচ্ছে…" আটকে থাকে না; তাফসীর এলেই তাফহীম
+                          // অনুবাদ দিয়ে বদলে যায়।
+                          <p className="text-[17px] leading-8">{ayah.bengali}</p>
                         ))}
                       {(settings.translation === "bn" || settings.translation === "bn-en") && (
                         <p className="text-[17px] leading-8">{ayah.bengali}</p>
@@ -4603,7 +4938,13 @@ function Reader({
               <p className="mt-1 text-sm text-[var(--dim)]">সূরা {bn(surah.number)} · {surahName} শেষ · {bn(surah.ayahCount)} আয়াত</p>
               <button
                 type="button"
-                onClick={() => persistPlace(surah.ayahCount, true)}
+                onClick={() => {
+                  persistPlace(surah.ayahCount);
+                  setCover(
+                    surah.ayahCount,
+                    `সূরা শেষ · কভার আয়াত ${bn(surah.ayahCount)} পর্যন্ত`,
+                  );
+                }}
                 className="mt-3 rounded-full bg-[var(--accent)] px-5 py-2.5 font-bold text-[var(--on-accent)]"
               >
                 এই সূরা শেষ হিসেবে রাখুন
@@ -4958,10 +5299,12 @@ function BottomNav({
 }
 
 // ---------- অফলাইন: IndexedDB-তে সূরা ডাউনলোড ----------
-// Its own bottom tab. All 114 surahs in one go, or any single surah —
-// each download carries the Arabic, the translations, Tafhimul Quran
-// tafsir with its tika, and the tajweed colouring, stored in IndexedDB
-// (offlineDb.ts) so reading needs no network at all afterwards.
+// Its own bottom tab. Opening a surah auto-saves it, and behind the
+// scene everything downloads on its own (App's background downloader)
+// — Arabic, translations, Tafhimul Quran tafsir with its tika,
+// tajweed colouring, word meanings and mushaf pages, stored in
+// IndexedDB (offlineDb.ts) so reading needs no network afterwards.
+// This page shows the state and still allows manual download/delete.
 function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${bn((bytes / (1024 * 1024)).toFixed(1))} MB`;
   return `${bn(Math.max(1, Math.round(bytes / 1024)))} KB`;
@@ -4972,11 +5315,15 @@ type OfflineFilter = "all" | "done" | "missing";
 function OfflineView({
   surahs,
   online,
+  autoDl,
+  autoPaused,
   onOpenSurah,
   onOpenSettings,
 }: {
   surahs: SurahMeta[];
   online: boolean;
+  autoDl: { done: number; total: number } | null;
+  autoPaused: boolean;
   onOpenSurah: (n: number, ayah?: number) => void;
   onOpenSettings: () => void;
 }) {
@@ -5010,13 +5357,26 @@ function OfflineView({
     };
   }, []);
 
+  // Background auto-download lands surahs while this page is open.
+  useEffect(() => {
+    const refresh = () => {
+      void listOfflineMeta()
+        .then((rows) => setMetas(rows))
+        .catch(() => undefined);
+    };
+    window.addEventListener("qr-downloaded", refresh);
+    return () => window.removeEventListener("qr-downloaded", refresh);
+  }, []);
+
   const metaByNumber = useMemo(
     () => new Map((metas ?? []).map((m) => [m.number, m])),
     [metas],
   );
   const downloadedCount = metas?.length ?? 0;
+  const completeCount = (metas ?? []).filter((m) => m.complete).length;
   const totalBytes = (metas ?? []).reduce((sum, m) => sum + m.bytes, 0);
-  const missing = surahs.filter((s) => !metaByNumber.has(s.number));
+  // "বাকি" = not yet complete on the device (missing or partial).
+  const missing = surahs.filter((s) => !metaByNumber.get(s.number)?.complete);
 
   const setBusyFor = (n: number, on: boolean) =>
     setBusy((prev) => {
@@ -5050,6 +5410,7 @@ function OfflineView({
     const targets = missing.map((s) => s.number);
     if (targets.length === 0 || bulk) return;
     cancelRef.current = false;
+    setAutoDownloadPaused(false);
     setNotice(null);
     setFailed([]);
     setConfirmClear(false);
@@ -5084,6 +5445,9 @@ function OfflineView({
   };
 
   const removeOne = async (n: number) => {
+    // Deleting is the reader's choice: pause the background
+    // downloader so it does not immediately bring it back.
+    setAutoDownloadPaused(true);
     try {
       await deleteOfflineSurah(n);
     } catch {
@@ -5094,6 +5458,8 @@ function OfflineView({
     cacheRemove(`surah:${n}`);
     cacheRemove(`tafsir:${n}`);
     cacheRemove(`tajweed:${n}`);
+    cacheRemove(`words:${n}`);
+    cacheRemove(`pages:${n}`);
     setMetas((prev) => (prev ?? []).filter((m) => m.number !== n));
   };
 
@@ -5104,11 +5470,14 @@ function OfflineView({
     } catch {
       // Same as removeOne: clear the local view either way.
     }
+    setAutoDownloadPaused(true);
     cacheSet("downloaded", []);
     for (const n of numbers) {
       cacheRemove(`surah:${n}`);
       cacheRemove(`tafsir:${n}`);
       cacheRemove(`tajweed:${n}`);
+      cacheRemove(`words:${n}`);
+      cacheRemove(`pages:${n}`);
     }
     setMetas([]);
     setConfirmClear(false);
@@ -5117,7 +5486,7 @@ function OfflineView({
 
   const q = query.trim().toLowerCase();
   const visible = surahs.filter((s) => {
-    const isDone = metaByNumber.has(s.number);
+    const isDone = metaByNumber.get(s.number)?.complete === true;
     if (filter === "done" && !isDone) return false;
     if (filter === "missing" && isDone) return false;
     if (!q) return true;
@@ -5151,7 +5520,7 @@ function OfflineView({
       <TopSafeBand />
       <ViewHeader
         title="অফলাইন ডাউনলোড"
-        subtitle="সবগুলো সূরা একসাথে, অথবা একটা একটা করে ডিভাইসে নামিয়ে রাখুন — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
+        subtitle="সূরা খুললেই ডিভাইসে অটোমেটিক সেভ হয়, আর পেছনে সব সূরাই নিজে নিজে নেমে যায় — তারপর ইন্টারনেট ছাড়াই তাফসীরসহ পড়া যাবে।"
         onOpenSettings={onOpenSettings}
       />
       <main className="mx-auto max-w-3xl px-4 pt-5 sm:px-6" style={{ paddingBottom: "calc(var(--qr-bottom-nav-h, 64px) + 1rem)" }}>
@@ -5167,32 +5536,59 @@ function OfflineView({
             <>
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p className="text-2xl font-bold">
-                  {bn(downloadedCount)}/{bn(surahs.length)} সূরা
+                  {bn(completeCount)}/{bn(surahs.length)} সূরা
                 </p>
                 <p className="text-[15px] font-semibold text-[var(--dim)]">
-                  {downloadedCount > 0
-                    ? `অফলাইনে আছে · মোট ${formatBytes(totalBytes)}`
-                    : "এখনো কিছু ডাউনলোড করা হয়নি"}
+                  {completeCount > 0
+                    ? `সম্পূর্ণ অফলাইনে আছে · মোট ${formatBytes(totalBytes)}`
+                    : downloadedCount > 0
+                      ? `আংশিক নেমেছে · মোট ${formatBytes(totalBytes)}`
+                      : "এখনো কিছু ডাউনলোড করা হয়নি"}
                 </p>
               </div>
               <div
                 className="mt-3 h-2.5 overflow-hidden rounded-full bg-[var(--surface-2)]"
                 role="progressbar"
                 aria-label="ডাউনলোড করা সূরার অংশ"
-                aria-valuenow={downloadedCount}
+                aria-valuenow={completeCount}
                 aria-valuemin={0}
                 aria-valuemax={surahs.length}
               >
                 <div
                   className="h-full rounded-full bg-[var(--gold-bright)] motion-safe:transition-all"
-                  style={{ width: `${(downloadedCount / Math.max(1, surahs.length)) * 100}%` }}
+                  style={{ width: `${(completeCount / Math.max(1, surahs.length)) * 100}%` }}
                 />
               </div>
               <p className="mt-3 text-[15px] leading-7 text-[var(--dim)]">
-                প্রতিটি ডাউনলোডে আরবি, বাংলা অনুবাদ, তাফহীমুল কুরআন তাফসীর ও
-                টিকা, আর তাজভীদ রঙ — সবই থাকে। ডিভাইসের IndexedDB-তে সেভ হয়,
-                তাই ডাউনলোড করা সূরা ইন্টারনেট ছাড়াই পুরোপুরি পড়া যায়।
+                প্রতিটি সূরায় আরবি, বাংলা অনুবাদ, তাফহীমুল কুরআন তাফসীর ও
+                টিকা, তাজভীদ রঙ, শব্দে শব্দে অর্থ আর মুসহাফের পৃষ্ঠা — সবই
+                ডিভাইসে সেভ হয়। কোনো সূরা খুললেই সেটা অটোমেটিক সেভ হয়ে
+                যায়, আর বাকিগুলো পেছনে নিজে নিজে নেমে যায়।
               </p>
+              {autoDl && !bulk && (
+                <p className="mt-3 text-[15px] font-bold text-[var(--accent)]" role="status">
+                  পেছনে অটো-ডাউনলোড চলছে — {bn(autoDl.done)}/{bn(autoDl.total)} সূরা
+                </p>
+              )}
+              {autoPaused && missing.length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <p className="text-[15px] font-semibold" role="status">
+                    অটো-ডাউনলোড থামানো আছে।
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setAutoDownloadPaused(false)}
+                    className="min-h-11 rounded-full bg-[var(--accent)] px-4 py-1.5 text-sm font-bold text-[var(--on-accent)]"
+                  >
+                    অটো-ডাউনলোড চালু করুন
+                  </button>
+                </div>
+              )}
+              {!autoPaused && missing.length > 0 && !autoDl && online && (
+                <p className="mt-3 text-[15px] font-semibold text-[var(--dim)]" role="status">
+                  বাকি সূরাগুলো পেছনে নিজে নিজেই নেমে যাবে।
+                </p>
+              )}
 
               {loadError && (
                 <p className="mt-3 text-[15px] font-semibold text-[#b3261e]" role="alert">
@@ -5315,7 +5711,7 @@ function OfflineView({
           </label>
           <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="ডাউনলোড অনুযায়ী ছাঁকুন">
             {chip("all", "সব সূরা", surahs.length)}
-            {chip("done", "ডাউনলোড করা", downloadedCount)}
+            {chip("done", "ডাউনলোড করা", completeCount)}
             {chip("missing", "বাকি", missing.length)}
           </div>
         </div>
@@ -5340,7 +5736,7 @@ function OfflineView({
                   <StarBadge
                     label={bn(s.number)}
                     size={46}
-                    filled={meta !== undefined}
+                    filled={meta?.complete === true}
                     tone={MEDALLION_TONES[s.number % MEDALLION_TONES.length]}
                   />
                   <span className="min-w-0 flex-1">
@@ -5357,11 +5753,16 @@ function OfflineView({
                     <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm text-[var(--dim)]">
                       <RevelationIcon revelation={s.revelation} size={17} />
                       <span>{bn(s.ayahCount)} আয়াত</span>
-                      {meta && (
-                        <span className="font-semibold text-[var(--accent)]">
-                          · অফলাইনে আছে ✓ · {formatBytes(meta.bytes)}
-                        </span>
-                      )}
+                      {meta &&
+                        (meta.complete ? (
+                          <span className="font-semibold text-[var(--accent)]">
+                            · অফলাইনে আছে ✓ · {formatBytes(meta.bytes)}
+                          </span>
+                        ) : (
+                          <span className="font-semibold text-[var(--gold)]">
+                            · আংশিক নেমেছে · বাকিটা নিজে নিজে নামবে
+                          </span>
+                        ))}
                       {!meta && hasFailed && !isBusy && (
                         <span className="font-semibold text-[#b3261e]">· নামেনি, আবার চেষ্টা করুন</span>
                       )}
@@ -5399,6 +5800,17 @@ function OfflineView({
                       >
                         <Icon d={I.trash} size={17} />
                       </button>
+                      {!meta.complete && (
+                        <button
+                          type="button"
+                          disabled={loadError !== null}
+                          onClick={() => void downloadOne(s.number)}
+                          aria-label={`সূরা ${name}-এর বাকি অংশ এখনই ডাউনলোড করুন`}
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--on-accent)] disabled:opacity-45"
+                        >
+                          <Icon d={I.download} size={16} />
+                        </button>
+                      )}
                     </>
                   ) : (
                     <button
@@ -5417,8 +5829,8 @@ function OfflineView({
           })}
           {visible.length === 0 && metas !== null && (
             <p className="py-10 text-center text-[var(--dim)]">
-              {filter === "done" && downloadedCount === 0
-                ? "এখনো কোনো সূরা ডাউনলোড করা হয়নি — উপরে থেকে সবগুলো, বা তালিকা থেকে একটা একটা করে নামান।"
+              {filter === "done" && completeCount === 0
+                ? "এখনো কোনো সূরা সম্পূর্ণ ডাউনলোড হয়নি — পেছনে অটো-ডাউনলোড চলছে, বা উপরে থেকে এখনই নামান।"
                 : filter === "missing" && missing.length === 0
                   ? "বাকি কিছু নেই — সব সূরাই অফলাইনে আছে।"
                   : "কোনো সূরা মিলল না — নাম বা নম্বর বদলে দেখুন।"}
@@ -5969,19 +6381,7 @@ function MemorizeView({
   const surahQueries = useQueries({
     queries: surahNumbers.map((n) => ({
       queryKey: ["surah", n],
-      queryFn: async (): Promise<SurahData> => {
-        const offline = await getOfflineSurah(n);
-        if (offline) return offline.surah;
-        try {
-          const data = await api.getSurah({ surah: n });
-          cacheSet(`surah:${n}`, data);
-          return data;
-        } catch (e) {
-          const cached = cacheGet<SurahData>(`surah:${n}`);
-          if (cached) return cached;
-          throw e;
-        }
-      },
+      queryFn: () => fetchSurahData(n),
       placeholderData: () => cacheGet<SurahData>(`surah:${n}`) ?? undefined,
       staleTime: Infinity,
     })),
@@ -6715,19 +7115,7 @@ function TopicAyahMeaning({
 }) {
   const q = useQuery({
     queryKey: ["surah", surah],
-    queryFn: async (): Promise<SurahData> => {
-      const offline = await getOfflineSurah(surah);
-      if (offline) return offline.surah;
-      try {
-        const data = await api.getSurah({ surah });
-        cacheSet(`surah:${surah}`, data);
-        return data;
-      } catch (e) {
-        const cached = cacheGet<SurahData>(`surah:${surah}`);
-        if (cached) return cached;
-        throw e;
-      }
-    },
+    queryFn: () => fetchSurahData(surah),
     placeholderData: () => cacheGet<SurahData>(`surah:${surah}`) ?? undefined,
     staleTime: Infinity,
   });
@@ -7266,7 +7654,15 @@ function HomeView({
   }, []);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
-  const downloaded = useMemo(() => new Set(cacheGet<number[]>("downloaded") ?? []), []);
+  const [downloaded, setDownloaded] = useState(
+    () => new Set(cacheGet<number[]>("downloaded") ?? []),
+  );
+  useEffect(() => {
+    const refresh = () =>
+      setDownloaded(new Set(cacheGet<number[]>("downloaded") ?? []));
+    window.addEventListener("qr-downloaded", refresh);
+    return () => window.removeEventListener("qr-downloaded", refresh);
+  }, []);
   const progressBySurah = useMemo(
     () => new Map(home.progress.map((p) => [p.surah, p])),
     [home.progress],
@@ -7276,10 +7672,18 @@ function HomeView({
     [home.surahs],
   );
 
+  // দুই হিসাব, একই স্বভাবের: লাস্ট-রিড আর কভার — সামনে পড়লে দুটোই
+  // নিজে নিজে এগোয়; পেছনে গেলে শুধু লাস্ট-রিড বদলায়, কভার বদলায়
+  // শুধু ট্যাগে ফোর্স করে ট্যাপ করলে। ‘শেষ’ কভার দিয়েই ঠিক হয়:
+  // কভার শেষ আয়াতে পৌঁছালেই সূরা শেষ।
+  const coveredOf = (s: SurahMeta): number | null => home.covered?.[s.number] ?? null;
+
   const stateOf = (s: SurahMeta): Filter => {
     const p = progressBySurah.get(s.number);
-    if (!p) return "new";
-    return p.ayah >= s.ayahCount ? "finished" : "reading";
+    const covered = coveredOf(s);
+    if (!p && !covered) return "new";
+    if ((covered ?? 0) >= s.ayahCount) return "finished";
+    return "reading";
   };
 
   const finishedCount = home.surahs.filter((s) => stateOf(s) === "finished").length;
@@ -7544,6 +7948,7 @@ function HomeView({
             {ordered.map((s) => {
               const p = progressBySurah.get(s.number);
               const state = stateOf(s);
+              const covered = coveredOf(s);
               const row = (
                 <div className="flex items-center gap-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] shadow-sm">
                   <button
@@ -7552,7 +7957,7 @@ function HomeView({
                     className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left"
                   aria-label={`সূরা ${s.bengaliName || s.englishName}, ${s.revelation === "Meccan" ? "মাক্কী" : "মাদানী"}, ${bn(s.ayahCount)} আয়াত${
                     p ? `, যেখানে থেমেছেন আয়াত ${bn(p.ayah)}` : ""
-                  }`}
+                  }${covered ? `, কভার আয়াত ${bn(covered)} পর্যন্ত` : ""}`}
                 >
                   <StarBadge
                     label={bn(s.number)}
@@ -7580,18 +7985,41 @@ function HomeView({
                           · <Icon d={I.flag} size={15} />
                         </span>
                       )}
+                      {covered && state === "reading" && (
+                        <span className="flex items-center gap-1 font-semibold text-[var(--gold)]">
+                          ·
+                          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
+                            <path d={I.bookmark} />
+                          </svg>
+                          কভার {bn(covered)}
+                        </span>
+                      )}
                       {downloaded.has(s.number) && (
                         <span className="flex items-center text-[var(--accent)]" title="অফলাইনে আছে" aria-label="অফলাইনে আছে">
                           · <Icon d={I.checkCircle} size={15} />
                         </span>
                       )}
                     </span>
-                    {p && state === "reading" && (
-                      <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--surface-2)]">
+                    {state === "reading" && (p || covered) && (
+                      <span className="relative mt-1.5 block h-1 overflow-hidden rounded-full bg-[var(--surface-2)]">
+                        {/* ভরা অংশ = কভার (ফিক্সড); কভার না থাকলে লাস্ট-রিড।
+                            লাস্ট-রিডের জায়গায় ছোট্ট দাগ, যাতে দুই হিসাব
+                            এক বারেই আলাদা বোঝা যায়। */}
                         <span
                           className="block h-full rounded-full bg-[var(--gold-bright)]"
-                          style={{ width: `${Math.round((p.ayah / s.ayahCount) * 100)}%` }}
+                          style={{
+                            width: `${Math.round(((covered ?? p?.ayah ?? 0) / s.ayahCount) * 100)}%`,
+                          }}
                         />
+                        {covered && p && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute top-0 h-full w-[3px] bg-[var(--accent)]"
+                            style={{
+                              left: `calc(${Math.round((p.ayah / s.ayahCount) * 100)}% - 1px)`,
+                            }}
+                          />
+                        )}
                       </span>
                     )}
                   </span>
@@ -7642,6 +8070,8 @@ const DEFAULT_SETTINGS: Settings = {
   arabicFont: "scheherazade",
   reciter: 7,
   wordHighlight: true,
+  // স্ক্রিন অন রাখুন ডিফল্ট চালু (পাঠকের চাওয়া)।
+  keepScreenOn: true,
 };
 
 // সেভ করা সেটিংসের ওপর ডিফল্ট বসানো; পুরোনো ‘মিনিমাল অটো’ পছন্দ
@@ -7653,6 +8083,7 @@ function mergeSettings(saved: Partial<Settings> | null | undefined): Settings {
   if (!isHexColor(merged.minimalColor)) merged.minimalColor = DEFAULT_MINIMAL_COLOR;
   if (!RECITER_IDS.has(merged.reciter)) merged.reciter = 7;
   if (typeof merged.wordHighlight !== "boolean") merged.wordHighlight = true;
+  if (typeof merged.keepScreenOn !== "boolean") merged.keepScreenOn = true;
   // ২৫ ডিসেম্বর ২০২৬: ডিফল্ট ফন্ট বদলেছে — বাংলা হিন্দ শিলিগুড়ি
   // → আনেক বাংলা, আরবি আমিরি → শেহেরাজাদ। পুরোনো সেভ করা ফন্ট
   // পছন্দ একবার নতুন ডিফল্টে ফিরবে; এরপর বদলালে সেটাই থাকবে
@@ -7697,6 +8128,17 @@ function normalizeHome(data: Home): Home {
     // Null entries in any list (e.g. a poisoned on-device mirror) are
     // dropped too — a null category used to white-screen the Topics tab.
     savedNotes: (data.savedNotes ?? []).filter((n) => n && n.noteNo > 0),
+    // Cached home from before the cover account has no covered field.
+    covered: Object.fromEntries(
+      Object.entries(data.covered ?? {}).filter(
+        ([, v]) => typeof v === "number" && v > 0,
+      ),
+    ),
+    coveredUpdatedAt: Object.fromEntries(
+      Object.entries(data.coveredUpdatedAt ?? {}).filter(
+        ([, v]) => typeof v === "number" && v > 0,
+      ),
+    ),
     lastNote: data.lastNote && data.lastNote.noteNo > 0 ? data.lastNote : null,
     categories: (data.categories ?? []).filter(
       (c) => c && typeof c.id === "number" && typeof c.name === "string",
@@ -8135,6 +8577,8 @@ export function App() {
               progress: local.progress,
               placeHistory: local.placeHistory ?? {},
               hifzHistory: local.hifzHistory ?? {},
+              covered: local.covered ?? {},
+              coveredUpdatedAt: local.coveredUpdatedAt ?? {},
               savedNotes: local.savedNotes,
               lastNote: local.lastNote,
               categories: local.categories,
@@ -8562,13 +9006,25 @@ export function App() {
         const prevRow = old.progress.find((p) => p.surah === surah);
         const now = Date.now();
         // Clearing the place (ayah 0, "start over") drops both modes'
-        // histories for the surah along with the progress row.
+        // histories for the surah along with the progress row — and
+        // the cover with them.
         if (ayah <= 0) {
           const clearedPlace = { ...(old.placeHistory ?? {}) };
           delete clearedPlace[surah];
           const clearedHifz = { ...(old.hifzHistory ?? {}) };
           delete clearedHifz[surah];
-          return { ...old, progress: rest, placeHistory: clearedPlace, hifzHistory: clearedHifz };
+          const clearedCovered = { ...(old.covered ?? {}) };
+          delete clearedCovered[surah];
+          const clearedCoveredAt = { ...(old.coveredUpdatedAt ?? {}) };
+          delete clearedCoveredAt[surah];
+          return {
+            ...old,
+            progress: rest,
+            covered: clearedCovered,
+            coveredUpdatedAt: clearedCoveredAt,
+            placeHistory: clearedPlace,
+            hifzHistory: clearedHifz,
+          };
         }
         const placeHistory = { ...(old.placeHistory ?? {}) };
         const hifzHistory = { ...(old.hifzHistory ?? {}) };
@@ -8594,6 +9050,19 @@ export function App() {
         ];
         return { ...old, progress, placeHistory, hifzHistory };
       });
+    },
+    [updateHome],
+  );
+
+  // কভার সেভ — ঠিক ওই আয়াতেই বসে (সামনে অটো-অ্যাডভান্স হোক বা
+  // পেছনে ফোর্স ট্যাপ); লাস্ট-রিডের হিসাব এতে বদলায় না।
+  const onCoverSaved = useCallback(
+    (surah: number, ayah: number, at: number) => {
+      updateHome((old) => ({
+        ...old,
+        covered: { ...(old.covered ?? {}), [surah]: ayah },
+        coveredUpdatedAt: { ...(old.coveredUpdatedAt ?? {}), [surah]: at },
+      }));
     },
     [updateHome],
   );
@@ -8974,6 +9443,7 @@ export function App() {
   }, [scope, showSettings, home]);
   const guestDataCount = guestHome
     ? guestHome.progress.length +
+      Object.keys(guestHome.covered ?? {}).length +
       guestHome.savedNotes.length +
       guestHome.memorize.length +
       guestHome.categories.length
@@ -8994,6 +9464,10 @@ export function App() {
     for (const p of guestHome.progress) {
       await api.restorePlace({ surah: p.surah, ayah: p.ayah, furthestAyah: p.furthestAyah });
       mirrorPlace(p.surah, p.ayah);
+    }
+    for (const [surah, ayah] of Object.entries(guestHome.covered ?? {})) {
+      await api.setCovered({ surah: Number(surah), ayah });
+      mirrorCovered(Number(surah), ayah);
     }
     for (const n of guestHome.savedNotes) {
       await api.saveNote({ surah: n.surah, ayah: n.ayah, noteNo: n.noteNo });
@@ -9130,6 +9604,125 @@ export function App() {
     return () => mq.removeEventListener("change", apply);
   }, [themeClass, themeStyle]);
 
+  // স্ক্রিন অন রাখুন (Screen Wake Lock, ডিফল্ট চালু): অ্যাপ খোলা
+  // থাকলে স্ক্রিন ডিম/লক হবে না। পেজ লুকালে ব্রাউজার লক ছেড়ে দেয়,
+  // তাই আবার visible হলেই লক আবার ধরা হয়। সেটিংসে বন্ধ করলে
+  // লক ছেড়ে দেওয়া হয়। যেই ব্রাউজারে API নেই, সেখানে চুপচাপ বাদ।
+  useEffect(() => {
+    if (!settings.keepScreenOn) return;
+    let sentinel: { release: () => Promise<void> } | null = null;
+    let cancelled = false;
+    const acquire = async () => {
+      try {
+        const wakeLock = (
+          navigator as Navigator & {
+            wakeLock?: {
+              request: (type: "screen") => Promise<{ release: () => Promise<void> }>;
+            };
+          }
+        ).wakeLock;
+        if (!wakeLock || document.visibilityState !== "visible") return;
+        const next = await wakeLock.request("screen");
+        if (cancelled) {
+          await next.release().catch(() => undefined);
+          return;
+        }
+        sentinel = next;
+      } catch {
+        // Denied / unsupported / not visible: reading continues as-is.
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void acquire();
+    };
+    void acquire();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      void sentinel?.release().catch(() => undefined);
+      sentinel = null;
+    };
+  }, [settings.keepScreenOn]);
+
+  // ---- পেছনে সব সূরা অটো-ডাউনলোড ----
+  // Behind the scene everything downloads to the device — every
+  // surah's text, tafsir/tika, tajweed, word meanings and mushaf
+  // pages — so the whole app works offline, seamlessly. One surah at
+  // a time (most recently read first), skipping complete ones,
+  // resuming where it left off. Deleting downloads pauses it (the
+  // reader's choice is respected); the অফলাইন page can resume it.
+  const [autoPaused, setAutoPaused] = useState<boolean>(() => autoDownloadPaused());
+  const [autoDl, setAutoDl] = useState<{ done: number; total: number } | null>(null);
+  useEffect(() => {
+    const onToggle = () => setAutoPaused(autoDownloadPaused());
+    window.addEventListener("qr-auto-download", onToggle);
+    return () => window.removeEventListener("qr-auto-download", onToggle);
+  }, []);
+  const homeRef = useRef<Home | undefined>(undefined);
+  homeRef.current = home;
+  const homeReady = !!home;
+  useEffect(() => {
+    if (!homeReady || !online || autoPaused) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        let metas: OfflineMeta[];
+        try {
+          metas = await loadOfflineMeta();
+        } catch {
+          return; // No IndexedDB here; the অফলাইন page explains.
+        }
+        if (cancelled) return;
+        const complete = new Set(
+          metas.filter((m) => m.complete).map((m) => m.number),
+        );
+        const snapshot = homeRef.current;
+        if (!snapshot) return;
+        // Progress timestamps are epoch ms from the server and ISO
+        // strings from this app's own saves — both compare as ms.
+        const toMs = (v: unknown) =>
+          typeof v === "number" ? v : Date.parse(String(v)) || 0;
+        const recentRank = new Map(
+          [...snapshot.progress]
+            .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt))
+            .map((row, i) => [row.surah, i]),
+        );
+        const targets = snapshot.surahs
+          .map((row) => row.number)
+          .filter((n) => !complete.has(n))
+          .sort(
+            (a, b) =>
+              (recentRank.get(a) ?? Number.MAX_SAFE_INTEGER) -
+                (recentRank.get(b) ?? Number.MAX_SAFE_INTEGER) || a - b,
+          );
+        if (targets.length === 0) return;
+        setAutoDl({ done: 0, total: targets.length });
+        let done = 0;
+        for (const n of targets) {
+          if (cancelled || autoDownloadPaused() || !navigator.onLine) break;
+          try {
+            await downloadSurahOffline(n);
+            markDownloaded(n, true);
+          } catch {
+            // One surah failing does not stop the rest; it is retried
+            // on the next open / reconnect.
+          }
+          done += 1;
+          if (!cancelled) setAutoDl({ done, total: targets.length });
+          // Gentle pace: reading stays smooth, sources are not hammered.
+          await new Promise((resolve) => window.setTimeout(resolve, 250));
+        }
+        if (!cancelled) setAutoDl(null);
+      })();
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      setAutoDl(null);
+    };
+  }, [homeReady, online, autoPaused]);
+
   let body: ReactNode;
   if (homeQuery.isPending && !home) {
     body = (
@@ -9164,6 +9757,8 @@ export function App() {
         surahs={home.surahs}
         initialAyah={openTarget.ayah}
         initialNote={openTarget.note}
+        initialCovered={home.covered?.[meta.number] ?? null}
+        initialCoveredAt={home.coveredUpdatedAt?.[meta.number] ?? null}
         settings={settings}
         sync={syncInfo}
         savedNotes={home.savedNotes.filter((n) => n.surah === meta.number)}
@@ -9184,6 +9779,7 @@ export function App() {
         }}
         onOpenSurah={openSurah}
         onPlaceSaved={onPlaceSaved}
+        onCoverSaved={onCoverSaved}
         onToggleSaveNote={toggleSaveNote}
         onToggleMemorize={toggleMemorize}
         onNoteRead={markNoteRead}
@@ -9268,6 +9864,8 @@ export function App() {
           <OfflineView
             surahs={merged.surahs}
             online={online}
+            autoDl={autoDl}
+            autoPaused={autoPaused}
             onOpenSurah={openSurah}
             onOpenSettings={() => setShowSettings(true)}
           />

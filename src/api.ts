@@ -104,6 +104,8 @@ export interface Settings {
   reciter: number;
   // শব্দে শব্দে তিলাওয়াতে বাজছে শব্দটা হাইলাইট হবে কিনা — ডিফল্ট চালু।
   wordHighlight: boolean;
+  // স্ক্রিন অন রাখুন (Screen Wake Lock) — ডিফল্ট চালু।
+  keepScreenOn: boolean;
 }
 
 // তিলাওয়াতের কারি — Quran.com API v4 recitations (১২ জন)।
@@ -132,6 +134,11 @@ export interface HomeData {
   // Tafsir mode saves ayah numbers, Hifz mode saves mushaf pages.
   placeHistory: Record<number, PlaceHistoryEntry[]>;
   hifzHistory: Record<number, HifzHistoryEntry[]>;
+  // কভার — প্রতি সূরায় কতদূর পড়া হয়েছে (সূরা নম্বর → আয়াত), আর
+  // প্রতিটি কভার কখন বসানো হয়েছে (ms epoch), যাতে নতুন ফোর্স-করা
+  // কভারকে পুরোনো মান কখনো উল্টে না দেয়।
+  covered: Record<number, number>;
+  coveredUpdatedAt: Record<number, number>;
   savedNotes: NoteRow[];
   lastNote: NoteRow | null;
   categories: CategoryRow[];
@@ -155,6 +162,9 @@ export interface SurahData {
   ayahs: SurahAyah[];
   savedAyah: number | null;
   furthestAyah: number | null;
+  // কভার — এই সূরায় কতদূর পড়া হয়েছে, আর কখন বসানো হয়েছে।
+  coveredAyah: number | null;
+  coveredUpdatedAt: number | null;
 }
 
 export interface TafsirData {
@@ -211,6 +221,9 @@ export const DEFAULT_SETTINGS: Settings = {
   topBarLabels: true,
   bengaliFont: "anek",
   arabicFont: "scheherazade",
+  reciter: 7,
+  wordHighlight: true,
+  keepScreenOn: true,
 };
 
 export type ApiResponse<Api, Action extends keyof Api> = Awaited<
@@ -270,6 +283,9 @@ interface UserState {
   progress: Record<number, { ayah: number; furthestAyah: number; updatedAt: number }>;
   placeHistory: Record<number, PlaceHistoryEntry[]>;
   hifzHistory: Record<number, HifzHistoryEntry[]>;
+  // কভার (সূরা নম্বর → আয়াত) আর প্রতিটি কভার কখন বসানো হয়েছে।
+  covered: Record<number, number>;
+  coveredUpdatedAt: Record<number, number>;
   savedNotes: NoteRow[];
   lastNote: NoteRow | null;
   categories: CategoryRow[];
@@ -282,6 +298,8 @@ function emptyState(): UserState {
     progress: {},
     placeHistory: {},
     hifzHistory: {},
+    covered: {},
+    coveredUpdatedAt: {},
     savedNotes: [],
     lastNote: null,
     categories: [],
@@ -329,6 +347,19 @@ function normalizeState(data: DocumentData | null): UserState {
       if (!Number.isFinite(n)) continue;
       const list = parseHifzHistory(v);
       if (list.length > 0) s.hifzHistory[n] = list;
+    }
+  }
+  // কভার: সূরা নম্বর → আয়াত, সঙ্গে প্রতিটি কভার কখন বসানো হয়েছে।
+  if (data.covered && typeof data.covered === "object") {
+    const at = (data.coveredUpdatedAt && typeof data.coveredUpdatedAt === "object"
+      ? data.coveredUpdatedAt
+      : {}) as Record<string, unknown>;
+    for (const [k, v] of Object.entries(data.covered)) {
+      const n = Number(k);
+      if (!Number.isFinite(n) || typeof v !== "number" || v <= 0) continue;
+      s.covered[n] = v;
+      const t = at[k];
+      s.coveredUpdatedAt[n] = typeof t === "number" ? t : 0;
     }
   }
   if (Array.isArray(data.savedNotes)) {
@@ -393,6 +424,17 @@ function readMirrorState(scope: string): UserState {
         if (list.length > 0) s.hifzHistory[n] = list;
       }
     }
+    // কভার rides on the mirror the same way (সূরা নম্বর → আয়াত,
+    // সঙ্গে কখন বসানো হয়েছে)।
+    if (home.covered && typeof home.covered === "object") {
+      for (const [k, v] of Object.entries(home.covered)) {
+        const n = Number(k);
+        if (!Number.isFinite(n) || typeof v !== "number" || v <= 0) continue;
+        s.covered[n] = v;
+        const t = home.coveredUpdatedAt?.[n];
+        s.coveredUpdatedAt[n] = typeof t === "number" ? t : 0;
+      }
+    }
     // A bogus entry (e.g. null) in the on-device mirror must never crash
     // a tab: the same shape guards as normalizeState (Firestore) apply.
     s.savedNotes = (home.savedNotes ?? []).filter(
@@ -443,6 +485,8 @@ async function saveState(scope: string, state: UserState): Promise<void> {
     progress: state.progress,
     placeHistory: state.placeHistory,
     hifzHistory: state.hifzHistory,
+    covered: state.covered,
+    coveredUpdatedAt: state.coveredUpdatedAt,
     savedNotes: state.savedNotes,
     lastNote: state.lastNote,
     categories: state.categories,
@@ -476,6 +520,8 @@ function toHome(scope: string, state: UserState): HomeData {
     progress,
     placeHistory: state.placeHistory,
     hifzHistory: state.hifzHistory,
+    covered: state.covered,
+    coveredUpdatedAt: state.coveredUpdatedAt,
     savedNotes: state.savedNotes,
     lastNote: state.lastNote,
     categories: state.categories,
@@ -594,6 +640,8 @@ export const api = {
       ayahs,
       savedAyah: saved?.ayah ?? null,
       furthestAyah: saved?.furthestAyah ?? null,
+      coveredAyah: state.covered[args.surah] ?? null,
+      coveredUpdatedAt: state.coveredUpdatedAt[args.surah] ?? null,
     };
   },
 
@@ -706,6 +754,25 @@ export const api = {
     return mutateState(scope, (state) => recordTafsirPlace(state, args.surah, ayah));
   },
 
+  // কভার বসানো: ঠিক ওই আয়াতেই — সামনে অটো-অ্যাডভান্স হোক বা
+  // পেছনে ফোর্স ট্যাপ। লাস্ট-রিডের হিসাব এতে বদলায় না। Guest-এ
+  // শুধু echo — কভারটা App-এর on-device mirror-এ থাকে, savePlace-এর
+  // guest পথের মতোই।
+  async setCovered(args: { surah: number; ayah: number }): Promise<{
+    surah: number;
+    coveredAyah: number;
+  }> {
+    const meta = metaFor(args.surah);
+    const ayah = Math.min(Math.max(1, args.ayah), meta.ayahCount);
+    const scope = await currentScope();
+    if (isGuest(scope)) return { surah: args.surah, coveredAyah: ayah };
+    return mutateState(scope, (state) => {
+      state.covered[args.surah] = ayah;
+      state.coveredUpdatedAt[args.surah] = Date.now();
+      return { surah: args.surah, coveredAyah: ayah };
+    });
+  },
+
   // Hifz-mode place: the mushaf page (+ its first ayah, so the page can
   // be reopened exactly). The shared progress row still tracks the ayah
   // — Hifz resume opens the page containing it — and the Hifz history
@@ -754,9 +821,12 @@ export const api = {
     if (isGuest(scope)) return { ok: true };
     await mutateState(scope, (state) => {
       delete state.progress[args.surah];
-      // Starting a surah over clears both modes' histories with it.
+      // Starting a surah over clears both modes' histories with it —
+      // and the cover too (the one explicit way the cover resets).
       delete state.placeHistory[args.surah];
       delete state.hifzHistory[args.surah];
+      delete state.covered[args.surah];
+      delete state.coveredUpdatedAt[args.surah];
       return { ok: true as const };
     });
     return { ok: true };

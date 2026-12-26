@@ -30,6 +30,11 @@ const result = await Bun.build({
   sourcemap: "none",
   jsx: { runtime: "automatic" },
   define: { "process.env.NODE_ENV": "'production'" },
+  // The PWA manifest is a real bundled file, not a blob URL: Bun emits
+  // it into dist/assets/ (hashed name) and the import in App.tsx
+  // resolves to its URL. Its icon/start_url/scope paths are relative
+  // to assets/ ("../" = the app root, where the logo PNGs are copied).
+  loader: { ".webmanifest": "file" },
 });
 if (!result.success) {
   for (const log of result.logs) console.error(log);
